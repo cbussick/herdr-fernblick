@@ -763,7 +763,9 @@
   }
 
   .output-panel--chat {
+    /* Keep the native transcript scrollbar clear of the wrapper's clip. */
     margin-bottom: var(--space-1);
+    border-radius: 0;
   }
 
   .prompt-composer {

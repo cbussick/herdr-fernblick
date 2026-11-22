@@ -179,6 +179,24 @@ try {
           const node = document.querySelector('[data-testid="chat-transcript"]');
           return node && node.scrollHeight - node.clientHeight - node.scrollTop <= 1;
         });
+        if (width < 1000) {
+          const corners = await transcript.evaluate((node) => ({
+            overflowing: node.scrollHeight > node.clientHeight,
+            panel: getComputedStyle(node.parentElement).borderBottomRightRadius,
+            transcript: getComputedStyle(node).borderBottomRightRadius,
+          }));
+          assert(corners.overflowing, `${engine}/${width}: fixture must scroll`);
+          assert.equal(
+            corners.panel,
+            "0px",
+            `${engine}/${width}: panel clips the scrollbar corner`,
+          );
+          assert.equal(
+            corners.transcript,
+            "0px",
+            `${engine}/${width}: scrollport must stay square`,
+          );
+        }
         const pausedTop = await transcript.evaluate((node) => {
           node.dispatchEvent(new WheelEvent("wheel", { deltaY: -200, bubbles: true }));
           node.scrollTop = 100;
