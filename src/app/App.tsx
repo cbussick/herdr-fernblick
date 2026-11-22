@@ -20,6 +20,8 @@ import { SettingsDialog } from "./SettingsDialog";
 import { useVisualViewport } from "./useVisualViewport";
 import { useHeaderDiagnostics } from "./useHeaderDiagnostics";
 
+const launchShellGraceMs = 5000;
+
 // A navigation adapter keeps the application independently renderable in previews/tests.
 export function App({
   navigation: routeNavigation,
@@ -92,12 +94,32 @@ export function App({
   );
   const tabs = agentsQuery.data?.tabs ?? [];
   const workspaces = agentsQuery.data?.workspaces ?? [];
-  const selectedAgent = sessionId
-    ? (sessionQuery.data?.agent ?? null)
-    : (agents.find((agent) => agent.pane_id === selectedPaneId) ?? null);
+  const dashboardAgent = agents.find((agent) => agent.pane_id === selectedPaneId);
   const selectedTab = sessionId
     ? null
     : (tabs.find((tab) => tab.pane_id === selectedPaneId) ?? null);
+  const [launch, setLaunch] = useState<{
+    agent: Agent;
+    seededDashboard: typeof agentsQuery.data;
+  } | null>(null);
+  useEffect(() => {
+    if (!launch) {
+      return;
+    }
+    const timeout = setTimeout(() => setLaunch(null), launchShellGraceMs);
+    return () => clearTimeout(timeout);
+  }, [launch]);
+  const selectedLaunch = launch?.agent.pane_id === selectedPaneId ? launch : null;
+  const startupShell =
+    selectedLaunch && !dashboardAgent && selectedTab?.tab_id === selectedLaunch.agent.tab_id;
+  if (selectedLaunch && agentsQuery.data !== selectedLaunch.seededDashboard && !startupShell) {
+    setLaunch(null);
+  }
+  // The create response already identifies Pi. A briefly lagging dashboard can
+  // still list that same tab as a shell; don't replace or unmount its editor.
+  const selectedAgent = sessionId
+    ? (sessionQuery.data?.agent ?? null)
+    : (dashboardAgent ?? (startupShell ? selectedLaunch?.agent : undefined) ?? null);
   const [observedPiPane, setObservedPiPane] = useState<string | null>(null);
   const observed =
     navigation.paneId && selectedAgent?.agent === "pi"
@@ -481,9 +503,9 @@ export function App({
           onClose={() => setCreateDialog(null)}
           onWorkspaceCreated={handleWorkspaceCreated}
           onCreated={(agent) => {
-            queryClient.setQueryData(
+            const seededDashboard = queryClient.setQueryData<Awaited<ReturnType<typeof getAgents>>>(
               ["agents"],
-              (current: Awaited<ReturnType<typeof getAgents>> | undefined) =>
+              (current) =>
                 current
                   ? {
                       ...current,
@@ -497,6 +519,12 @@ export function App({
             );
             if (latest.current.createDialog === createDialog) {
               if (latest.current.navigationVersion === createDialog.navigationVersion) {
+                if (agent.agent === "pi" && !agent.pi_session_id) {
+                  setLaunch({
+                    agent,
+                    seededDashboard,
+                  });
+                }
                 openAgent(agent);
               }
               setCreateDialog(null);
