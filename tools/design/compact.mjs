@@ -308,10 +308,10 @@ for (const [engine, type] of [
       assert.equal(compactions, 1);
       release();
       await page
-        .getByText("Conversation compacted. Older context summarized; your draft is unchanged.", {
-          exact: true,
-        })
-        .waitFor();
+        .getByText("Summarizing older context; waiting for Pi to finish…", { exact: true })
+        .waitFor({ state: "hidden" });
+      assert.equal(await page.getByText(/Conversation compacted\./).count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Send message" }).isEnabled(), true);
       assert.equal(await draft.inputValue(), "Keep this draft");
       assert.equal(await page.getByRole("img", { name: "fixture.png" }).count(), 1);
       assert.equal(unexpected, 0);

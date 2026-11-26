@@ -78,10 +78,7 @@ export function useConversationCompaction(
             !latest.snapshot ||
             !matchesTarget(latest.snapshot, target)
             ? { text: uncertain, error: true }
-            : {
-                text: "Conversation compacted. Older context summarized; your draft is unchanged.",
-                error: false,
-              },
+            : undefined,
         );
       }
     } catch (error) {

@@ -491,7 +491,9 @@ it("explains and compacts separately from Skills, waits for completion and prese
   expect(renderer.root.findByType("textarea").props.disabled).toBe(false);
   await act(async () => complete());
   await flush();
-  expect(JSON.stringify(renderer.toJSON())).toContain("Conversation compacted.");
+  expect(JSON.stringify(renderer.toJSON())).not.toContain("Conversation compacted.");
+  expect(JSON.stringify(renderer.toJSON())).not.toContain("waiting for Pi to finish");
+  expect(renderer.root.findByProps({ "aria-label": "Send message" }).props.disabled).toBe(false);
   expect(renderer.root.findByType("textarea").props.value).toBe("keep my draft");
   expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
 });
@@ -517,7 +519,8 @@ it("resumes waiting after reconnecting to the same running compaction", async ()
   expect(JSON.stringify(renderer.toJSON())).toContain("waiting for Pi to finish");
   await act(async () => complete());
   expect(mocks.compact).toHaveBeenCalledOnce();
-  expect(JSON.stringify(renderer.toJSON())).toContain("Conversation compacted.");
+  expect(JSON.stringify(renderer.toJSON())).not.toContain("Conversation compacted.");
+  expect(JSON.stringify(renderer.toJSON())).not.toContain("waiting for Pi to finish");
 });
 
 it.each(["before", "after"])(
