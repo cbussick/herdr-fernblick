@@ -278,66 +278,71 @@ it("opens a newly created agent without flashing the waiting snackbar before das
   expect(client.getQueryData<{ agents: Array<Agent> }>(["agents"])?.agents).toContainEqual(created);
 });
 
-it.each(["save", "exit"])(
-  "keeps a new Pi draft through a startup shell report before %s",
-  async (outcome) => {
-    const created = { ...other, pi_session_id: undefined };
-    const workspaces = [{ workspace_id: "w1", label: "Project" }];
-    let finishRefresh!: (response: Awaited<ReturnType<typeof getAgents>>) => void;
-    vi.mocked(getAgents).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finishRefresh = resolve;
-        }),
-    );
-    await start();
-    await act(async () => dispatchTestEvent(renderer.root.findByType(AgentList), "onCreate"));
-    await act(async () =>
-      dispatchTestEvent(renderer.root.findByType(NewAgentDialog), "onCreated", created),
-    );
-    const originalEditor = editor();
-    await act(async () =>
-      dispatchTestEvent(originalEditor, "onChange", { target: { value: "My first prompt" } }),
-    );
-    await act(async () => {
-      finishRefresh({ agents: [agent], tabs: [{ ...created, label: "Starting" }], workspaces });
-      await new Promise((resolve) => {
-        setTimeout(resolve, 10);
-      });
+it.each([
+  ["shell", "save"],
+  ["shell", "exit"],
+  ["missing pane", "save"],
+])("keeps a new Pi chat open through a startup %s report before %s", async (report, outcome) => {
+  const created = { ...other, pi_session_id: undefined };
+  const workspaces = [{ workspace_id: "w1", label: "Project" }];
+  let finishRefresh!: (response: Awaited<ReturnType<typeof getAgents>>) => void;
+  vi.mocked(getAgents).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishRefresh = resolve;
+      }),
+  );
+  await start();
+  await act(async () => dispatchTestEvent(renderer.root.findByType(AgentList), "onCreate"));
+  await act(async () =>
+    dispatchTestEvent(renderer.root.findByType(NewAgentDialog), "onCreated", created),
+  );
+  const originalEditor = editor();
+  await act(async () =>
+    dispatchTestEvent(originalEditor, "onChange", { target: { value: "My first prompt" } }),
+  );
+  await act(async () => {
+    finishRefresh({
+      agents: [agent],
+      tabs: report === "shell" ? [{ ...created, label: "Starting" }] : [],
+      workspaces,
     });
-    expect(router.state.location.pathname).toBe("/panes/w1%3Ap2/chat");
-    expect(editor()).toBe(originalEditor);
-    expect(editor().props.value).toBe("My first prompt");
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+  });
+  expect(router.state.location.pathname).toBe("/panes/w1%3Ap2/chat");
+  expect(editor()).toBe(originalEditor);
+  expect(editor().props.value).toBe("My first prompt");
+  await act(async () => {
+    client.setQueryData(["agents"], {
+      agents: [agent, outcome === "save" ? other : { ...created, revision: 2 }],
+      tabs: [],
+      workspaces,
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+  });
+  expect(editor()).toBe(originalEditor);
+  expect(editor().props.value).toBe("My first prompt");
+  if (outcome === "save") {
+    expect(router.state.location.pathname).toBe("/sessions/s2/chat");
+  } else {
     await act(async () => {
       client.setQueryData(["agents"], {
-        agents: [agent, outcome === "save" ? other : { ...created, revision: 2 }],
-        tabs: [],
+        agents: [agent],
+        tabs: [{ ...created, label: "Shell", revision: 3 }],
         workspaces,
       });
       await new Promise((resolve) => {
         setTimeout(resolve, 10);
       });
     });
-    expect(editor()).toBe(originalEditor);
-    expect(editor().props.value).toBe("My first prompt");
-    if (outcome === "save") {
-      expect(router.state.location.pathname).toBe("/sessions/s2/chat");
-    } else {
-      await act(async () => {
-        client.setQueryData(["agents"], {
-          agents: [agent],
-          tabs: [{ ...created, label: "Shell", revision: 3 }],
-          workspaces,
-        });
-        await new Promise((resolve) => {
-          setTimeout(resolve, 10);
-        });
-      });
-      expect(router.state.location.pathname).toBe("/");
-      expect(chat()).toHaveLength(0);
-    }
-  },
-);
+    expect(router.state.location.pathname).toBe("/");
+    expect(chat()).toHaveLength(0);
+  }
+});
 
 it("opens a fresh agent while another session is selected and can return to overview", async () => {
   const starting = { ...other, pi_session_id: undefined };

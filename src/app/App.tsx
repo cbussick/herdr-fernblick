@@ -20,7 +20,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { useVisualViewport } from "./useVisualViewport";
 import { useHeaderDiagnostics } from "./useHeaderDiagnostics";
 
-const launchShellGraceMs = 5000;
+const launchGraceMs = 5000;
 
 // A navigation adapter keeps the application independently renderable in previews/tests.
 export function App({
@@ -106,20 +106,24 @@ export function App({
     if (!launch) {
       return;
     }
-    const timeout = setTimeout(() => setLaunch(null), launchShellGraceMs);
+    const timeout = setTimeout(() => setLaunch(null), launchGraceMs);
     return () => clearTimeout(timeout);
   }, [launch]);
   const selectedLaunch = launch?.agent.pane_id === selectedPaneId ? launch : null;
-  const startupShell =
-    selectedLaunch && !dashboardAgent && selectedTab?.tab_id === selectedLaunch.agent.tab_id;
-  if (selectedLaunch && agentsQuery.data !== selectedLaunch.seededDashboard && !startupShell) {
+  // The create response already identifies Pi. A lagging dashboard can omit
+  // the pane or still list it as a shell; keep its editor alive in either case.
+  const startingAgent =
+    selectedLaunch &&
+    !dashboardAgent &&
+    (!selectedTab || selectedTab.tab_id === selectedLaunch.agent.tab_id)
+      ? selectedLaunch.agent
+      : null;
+  if (selectedLaunch && agentsQuery.data !== selectedLaunch.seededDashboard && !startingAgent) {
     setLaunch(null);
   }
-  // The create response already identifies Pi. A briefly lagging dashboard can
-  // still list that same tab as a shell; don't replace or unmount its editor.
   const selectedAgent = sessionId
     ? (sessionQuery.data?.agent ?? null)
-    : (dashboardAgent ?? (startupShell ? selectedLaunch?.agent : undefined) ?? null);
+    : (dashboardAgent ?? startingAgent);
   const [observedPiPane, setObservedPiPane] = useState<string | null>(null);
   const observed =
     navigation.paneId && selectedAgent?.agent === "pi"
