@@ -110,11 +110,13 @@ export function App({
     return () => clearTimeout(timeout);
   }, [launch]);
   const selectedLaunch = launch?.agent.pane_id === selectedPaneId ? launch : null;
-  // The create response already identifies Pi. A lagging dashboard can omit
-  // the pane or still list it as a shell; keep its editor alive in either case.
+  // The create response already identifies Pi. During startup, a lagging
+  // dashboard may omit the pane or report it as a shell or unclassified agent.
   const startingAgent =
     selectedLaunch &&
-    !dashboardAgent &&
+    (!dashboardAgent ||
+      ((dashboardAgent.agent === undefined || dashboardAgent.agent === null) &&
+        dashboardAgent.tab_id === selectedLaunch.agent.tab_id)) &&
     (!selectedTab || selectedTab.tab_id === selectedLaunch.agent.tab_id)
       ? selectedLaunch.agent
       : null;
@@ -123,7 +125,7 @@ export function App({
   }
   const selectedAgent = sessionId
     ? (sessionQuery.data?.agent ?? null)
-    : (dashboardAgent ?? startingAgent);
+    : (startingAgent ?? dashboardAgent);
   const [observedPiPane, setObservedPiPane] = useState<string | null>(null);
   const observed =
     navigation.paneId && selectedAgent?.agent === "pi"

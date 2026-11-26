@@ -282,6 +282,7 @@ it.each([
   ["shell", "save"],
   ["shell", "exit"],
   ["missing pane", "save"],
+  ["unclassified agent", "save"],
 ])("keeps a new Pi chat open through a startup %s report before %s", async (report, outcome) => {
   const created = { ...other, pi_session_id: undefined };
   const workspaces = [{ workspace_id: "w1", label: "Project" }];
@@ -303,7 +304,10 @@ it.each([
   );
   await act(async () => {
     finishRefresh({
-      agents: [agent],
+      agents:
+        report === "unclassified agent"
+          ? [agent, { ...created, agent: undefined, agent_status: "unknown" }]
+          : [agent],
       tabs: report === "shell" ? [{ ...created, label: "Starting" }] : [],
       workspaces,
     });
