@@ -302,7 +302,7 @@ export function SkillComposer(props: Props) {
         // Chrome’s spelling popup can dismiss Gboard when moving the caret (shelf f9eb91b).
         spellCheck={false}
         value={prompt}
-        disabled={sending}
+        readOnly={sending}
         onChange={(event) => onChange(event.target.value)}
         onPaste={(event) => {
           const images = Array.from(event.clipboardData.files).filter((file) =>
@@ -377,6 +377,7 @@ export function SkillComposer(props: Props) {
           aria-label="Send message"
           aria-busy={sending}
           disabled={!props.canSend}
+          onClick={() => textarea.current?.focus({ preventScroll: true })}
         >
           {sending ? (
             <span className={styles.spinner} data-testid="send-spinner" aria-hidden="true" />

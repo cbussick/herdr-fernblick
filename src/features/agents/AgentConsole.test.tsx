@@ -488,7 +488,7 @@ it("explains and compacts separately from Skills, waits for completion and prese
   expect(renderer.root.findByProps({ "aria-label": "Send message" }).props.disabled).toBe(true);
   expect(JSON.stringify(renderer.toJSON())).toContain("waiting for Pi to finish");
   expect(JSON.stringify(renderer.toJSON())).not.toContain("Conversation compacted.");
-  expect(renderer.root.findByType("textarea").props.disabled).toBe(false);
+  expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
   await act(async () => complete());
   await flush();
   expect(JSON.stringify(renderer.toJSON())).not.toContain("Conversation compacted.");
@@ -598,7 +598,7 @@ it("labels terminal compaction without invoking the UI action and preserves the 
   await act(async () => renderer.update(render()));
   expect(JSON.stringify(renderer.toJSON())).toContain("Compacting…");
   expect(renderer.root.findByProps({ "aria-label": "Send message" }).props.disabled).toBe(true);
-  expect(renderer.root.findByType("textarea").props.disabled).toBe(false);
+  expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
   expect(renderer.root.findByType("textarea").props.value).toBe("keep this draft");
   expect(mocks.compact).not.toHaveBeenCalled();
   expect(JSON.stringify(renderer.toJSON())).not.toContain("Conversation compacted.");
@@ -1109,7 +1109,7 @@ it("clears an acknowledged text-and-image send without waiting for any Pi event"
   );
   await flush();
   expect(mocks.command).toHaveBeenCalledOnce();
-  expect(renderer.root.findByType("textarea").props.disabled).toBe(false);
+  expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
   expect(renderer.root.findByType("textarea").props.value).toBe("");
   expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(0);
   expect(JSON.stringify(renderer.toJSON())).not.toContain("Clear draft / new message");
@@ -1139,7 +1139,7 @@ it.each(["", "keep me"])("retains text %j and images when forwarding fails", asy
   await flush();
   expect(renderer.root.findByType("textarea").props.value).toBe(draft);
   expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
-  expect(renderer.root.findByType("textarea").props.disabled).toBe(false);
+  expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
   expect(renderer.root.findByProps({ "aria-label": "Attach images" }).props.disabled).toBe(false);
   expect(renderer.root.findAllByProps({ "data-testid": "send-spinner" })).toHaveLength(0);
   expect(JSON.stringify(renderer.toJSON())).toContain("Couldn’t confirm your message was sent.");
@@ -1263,7 +1263,7 @@ it("never replays an uncertain in-flight send when the stream recovers", async (
   await act(async () => renderer.update(render()));
   expect(mocks.command).toHaveBeenCalledOnce();
   expect(renderer.root.findByType("textarea").props.value).toBe("uncertain send");
-  expect(renderer.root.findByType("textarea").props.disabled).toBe(false);
+  expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
 });
 
 it("keeps the captured board through a missing live snapshot and same-session recovery", async () => {
@@ -1488,7 +1488,7 @@ it("keeps an unacknowledged draft across a Pi restart", async () => {
   await act(async () => failForward(new Error("Pi connection lost; delivery uncertain")));
   await flush();
   expect(renderer.root.findByType("textarea").props.value).toBe("original draft");
-  expect(renderer.root.findByType("textarea").props.disabled).toBe(false);
+  expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
 });
 it("locks the composer only through upload and forwarding, then uses Pi busy/idle to gate sending", async () => {
   let acknowledge!: (value: { type: string; id: string; outcome: string }) => void;
@@ -1526,7 +1526,7 @@ it("locks the composer only through upload and forwarding, then uses Pi busy/idl
     for (const button of form.findAllByType("button")) {
       expect(button.props.disabled).toBe(true);
     }
-    expect(form.findByType("textarea").props.disabled).toBe(true);
+    expect(form.findByType("textarea").props.readOnly).toBe(true);
     expect(form.findByProps({ type: "file" }).props.disabled).toBe(true);
     expect(form.findAllByProps({ "data-testid": "send-spinner" })).toHaveLength(1);
     expect(JSON.stringify(renderer.toJSON())).not.toContain("Waiting for Pi to receive");
@@ -1547,7 +1547,7 @@ it("locks the composer only through upload and forwarding, then uses Pi busy/idl
   const id = mocks.command.mock.calls[0][5];
   await act(async () => acknowledge({ type: "ack", id, outcome: "invoked" }));
   await flush();
-  expect(renderer.root.findByType("textarea").props.disabled).toBe(false);
+  expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
   expect(renderer.root.findByProps({ "aria-label": "Send message" }).props.disabled).toBe(true);
   expect(JSON.stringify(renderer.toJSON())).toContain("Waiting for agent activity…");
   expect(renderer.root.findByProps({ "data-testid": "chat-activity" })).toBe(activity);
@@ -1558,7 +1558,7 @@ it("locks the composer only through upload and forwarding, then uses Pi busy/idl
   expect(
     renderer.root.findByProps({ "data-ui": "prompt-composer-surface" }).props["aria-busy"],
   ).toBe(false);
-  expect(renderer.root.findByType("textarea").props.disabled).toBe(false);
+  expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
   expect(renderer.root.findByProps({ type: "file" }).props.disabled).toBe(false);
   expect(renderer.root.findByProps({ "aria-label": "Attach images" }).props.disabled).toBe(false);
   expect(renderer.root.findAllByProps({ "data-testid": "send-spinner" })).toHaveLength(0);
@@ -1837,7 +1837,7 @@ it("updates multi-image progress and retains attachments after upload failure fo
   );
   expect(JSON.stringify(renderer.toJSON())).toContain("Your draft and images are still here.");
   expect(renderer.root.findByType("textarea").props.value).toBe("compare these");
-  expect(renderer.root.findByType("textarea").props.disabled).toBe(false);
+  expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
   expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
   expect(mocks.command).not.toHaveBeenCalled();
   // Retrying is explicit and reuses the first upload, rather than starting over.

@@ -14,12 +14,35 @@ let outDir: string;
 let server: PreviewServer;
 let browser: Browser;
 let origin: string;
+let chatFrame: Promise<Snapshot>;
 
 beforeAll(async () => {
   outDir = await mkdtemp(join(tmpdir(), "fernblick-launch-draft-"));
   const config = { configFile: false as const, logLevel: "silent" as const, build: { outDir } };
   await build(config);
-  server = await preview({ ...config, preview: { host: "127.0.0.1", port: 0 } });
+  server = await preview({
+    ...config,
+    preview: { host: "127.0.0.1", port: 0 },
+    plugins: [
+      {
+        name: "live-chat-fixture",
+        configurePreviewServer({ middlewares }) {
+          middlewares.use((request, response, next) => {
+            if (!request.url?.endsWith("/chat") || !request.url.startsWith("/api/agents/")) {
+              next();
+              return;
+            }
+            response.writeHead(200, { "Content-Type": "text/event-stream" });
+            void chatFrame.then((snapshot) => {
+              if (!response.destroyed) {
+                response.write(`data: ${JSON.stringify(snapshot)}\n\n`);
+              }
+            });
+          });
+        },
+      },
+    ],
+  });
   const url = server.resolvedUrls?.local[0];
   if (!url) {
     throw new Error("No test server URL");
@@ -83,10 +106,11 @@ it.each(["startup terminal", "New Agent dialog"])(
         allowStartupPoll = resolve;
       });
       let allowChat!: () => void;
-      const chatReady = new Promise<void>((resolve) => {
-        allowChat = resolve;
+      chatFrame = new Promise<Snapshot>((resolve) => {
+        allowChat = () => resolve(snapshot);
       });
       const writes: Array<string> = [];
+      let releasePrompt: (() => void) | undefined;
       await page.route(
         (url) => url.pathname.startsWith("/api/"),
         async (route) => {
@@ -108,12 +132,18 @@ it.each(["startup terminal", "New Agent dialog"])(
                 workspaces: [{ workspace_id: "w1", label: "Project" }],
               },
             });
-          } else if (path.endsWith("/chat")) {
-            await chatReady;
-            await route.fulfill({
-              contentType: "text/event-stream",
-              body: `data: ${JSON.stringify(snapshot)}\n\n`,
+          } else if (path.endsWith("/prompt")) {
+            const body: unknown = route.request().postDataJSON();
+            if (!body || typeof body !== "object" || !("requestId" in body)) {
+              await route.fulfill({ status: 400 });
+              return;
+            }
+            await new Promise<void>((resolve) => {
+              releasePrompt = resolve;
             });
+            await route.fulfill({ json: { type: "ack", id: body.requestId, outcome: "invoked" } });
+          } else if (path.endsWith("/chat")) {
+            await route.continue();
           } else if (path.endsWith("/output")) {
             await route.fulfill({
               json: {
@@ -186,6 +216,29 @@ it.each(["startup terminal", "New Agent dialog"])(
       await page.keyboard.type("run");
       expect(await chat.inputValue()).toBe("Please run tests");
       expect(writes).toEqual(fromTerminal ? [] : ["/api/agents"]);
+      if (!fromTerminal) {
+        const send = page.getByRole("button", { name: "Send message" });
+        for (const method of ["Enter", "button"] as const) {
+          await chat.fill(`Send with ${method}`);
+          if (method === "Enter") {
+            await chat.press("Enter");
+          } else {
+            await send.click({ timeout: 3000 });
+          }
+          const spinner = page.getByTestId("send-spinner");
+          await spinner.waitFor({ timeout: 3000 });
+          await expect.poll(() => Boolean(releasePrompt)).toBe(true);
+          try {
+            expect(await chat.evaluate((node) => node === document.activeElement)).toBe(true);
+          } finally {
+            releasePrompt?.();
+            releasePrompt = undefined;
+          }
+          await spinner.waitFor({ state: "hidden" });
+          expect(await chat.evaluate((node) => node === document.activeElement)).toBe(true);
+          expect(await chat.inputValue()).toBe("");
+        }
+      }
     } finally {
       await page.close();
     }
