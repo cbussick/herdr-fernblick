@@ -674,6 +674,7 @@ function Playground(props: BoardEditorProps) {
           ref={canvas}
           className={styles["canvas"]}
           aria-label="Diagram canvas"
+          data-tool={tool}
           data-testid="canvas"
         >
           <EditContext.Provider value={edit}>
