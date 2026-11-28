@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   boardIdSchema,
+  boardTabSchema,
+  boardTabsSchema,
   boardSceneSchema,
   boardStateSchema,
   boardTargetSchema,
@@ -39,6 +41,7 @@ const promptSchema = sendSchema
 const boardEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("changed"),
+    tabs: boardTabsSchema.optional(),
     revision: z.number().int().nonnegative(),
     access: boardStateSchema.shape.access,
     lastAuthor: z.string(),
@@ -148,10 +151,26 @@ export const boardApi = {
     }
     return blob;
   },
-  async open(pane: string, target: BoardTarget, signal?: AbortSignal) {
-    return boardStateSchema.parse(
-      await post(pane, "", { target: boardTargetSchema.parse(target) }, signal),
+  async createTab(pane: string, target: BoardTarget, signal: AbortSignal) {
+    return boardTabSchema.parse(await post(pane, "/create", { target }, signal));
+  },
+  async renameTab(
+    pane: string,
+    target: BoardTarget,
+    boardId: string,
+    title: string,
+    signal: AbortSignal,
+  ) {
+    return boardTabSchema.parse(await post(pane, "/rename", { target, boardId, title }, signal));
+  },
+  async open(pane: string, target: BoardTarget, signal?: AbortSignal, boardId?: string) {
+    const state = boardStateSchema.parse(
+      await post(pane, "", { target: boardTargetSchema.parse(target), boardId }, signal),
     );
+    if (boardId && state.id !== boardId) {
+      throw new Error("Server opened a different board. Reload Fernblick before editing.");
+    }
+    return state;
   },
   async save(pane: string, input: z.infer<typeof saveSchema>, signal?: AbortSignal) {
     return boardStateSchema.parse(await post(pane, "/save", saveSchema.parse(input), signal));
@@ -173,8 +192,11 @@ export const boardApi = {
     target: BoardTarget,
     onEvent: (event: BoardEvent) => void,
     onDisconnect: () => void,
+    boardId?: string,
   ) {
-    const source = new EventSource(`${endpoint(pane)}/events?${new URLSearchParams(target)}`);
+    const source = new EventSource(
+      `${endpoint(pane)}/events?${new URLSearchParams(boardId ? { ...target, boardId } : target)}`,
+    );
     source.onmessage = (event) => {
       try {
         const text: unknown = event.data;

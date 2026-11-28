@@ -405,7 +405,14 @@ export function formatMessageText(text: string, cwd?: string): Array<MessagePart
       ];
     }
     if (node.type === "strong" || node.type === "emphasis" || node.type === "link") {
-      const href = node.type === "link" ? webDestination(node.url) : undefined;
+      // Generated board links also work on installs without a public base URL.
+      // Only this same-origin viewing route is allowed, not arbitrary local URLs.
+      const href =
+        node.type === "link"
+          ? /^\/sessions\/[A-Za-z0-9_%!.~'()*-]+\/whiteboard\?boardId=[a-f0-9]{64}$/.test(node.url)
+            ? node.url
+            : webDestination(node.url)
+          : undefined;
       if (node.type === "link" && (!href || !node.children.length)) {
         return [literal(start, end)];
       }

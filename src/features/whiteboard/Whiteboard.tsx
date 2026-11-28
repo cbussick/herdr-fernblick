@@ -12,9 +12,10 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { BoardTarget } from "../../../packages/pi-live-chat/boardProtocol";
+import type { BoardTarget, BoardTab } from "../../../packages/pi-live-chat/boardProtocol";
 import { sameTarget } from "../../../packages/pi-live-chat/protocol";
 import { BoardController } from "./BoardController";
+import { BoardTabs } from "./BoardTabs";
 import { BoardExport } from "./BoardExport";
 import { downloadScene } from "./scene";
 import type { EditorHandle } from "./editorTypes";
@@ -57,18 +58,41 @@ export interface WhiteboardProps {
   onClose: () => void;
 }
 export function Whiteboard(props: WhiteboardProps) {
+  return <WhiteboardOwner key={JSON.stringify([props.pane, props.target])} {...props} />;
+}
+function WhiteboardOwner(props: WhiteboardProps) {
   const { pane, target } = props;
+  const [selected, select] = useState<string | undefined>(() => {
+    return new URLSearchParams(window.location?.search).get("boardId") ?? undefined;
+  });
   const [controller, setController] = useState<BoardController | null>(null);
   useEffect(() => {
-    const owner = new BoardController(pane, target);
+    const owner = new BoardController(pane, target, undefined, undefined, selected);
     // Each effect lifetime needs a fresh owner, including StrictMode replay.
     // oxlint-disable-next-line react/set-state-in-effect
     setController(owner);
     void owner.start();
     return () => owner.dispose();
-  }, [pane, target]);
+  }, [pane, target, selected]);
   return controller ? (
-    <WhiteboardSession key={JSON.stringify(controller.target)} {...props} controller={controller} />
+    <WhiteboardSession
+      key={JSON.stringify(controller.target)}
+      {...props}
+      controller={controller}
+      select={(id) => {
+        // Keep reload/copy-link local to this browser. Never broadcast selection.
+        if (window.location?.pathname.endsWith("/whiteboard")) {
+          const url = new URL(window.location.href);
+          if (id) {
+            url.searchParams.set("boardId", id);
+          } else {
+            url.searchParams.delete("boardId");
+          }
+          window.history.replaceState(window.history.state, "", url);
+        }
+        select(id);
+      }}
+    />
   ) : null;
 }
 function WhiteboardSession({
@@ -80,7 +104,8 @@ function WhiteboardSession({
   conversation,
   onClose,
   controller,
-}: WhiteboardProps & { controller: BoardController }) {
+  select,
+}: WhiteboardProps & { controller: BoardController; select: (id?: string) => void }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const available = agentState === "ready";
   const dialog = useRef<HTMLDialogElement>(null);
@@ -102,6 +127,25 @@ function WhiteboardSession({
   const onEditorReady = useCallback((handle: EditorHandle | null) => {
     setReady(Boolean(handle));
   }, []);
+  const [lastTabs, setLastTabs] = useState<Array<BoardTab>>([]);
+  const tabs = state.tabs ?? lastTabs;
+  if (state.tabs && state.tabs !== lastTabs) {
+    setLastTabs(state.tabs);
+  }
+  const selected = controller.selectedId ?? tabs[0]?.id;
+  const currentTab = tabs.find((tab) => tab.id === selected);
+  const otherActivity =
+    agentState === "working" && tabs.find((tab) => tab.agentWorking && tab.id !== selected);
+  const [previous, setPrevious] = useState(controller);
+  if (previous !== controller) {
+    setPrevious(controller);
+    setError("");
+    setEditorError("");
+    setEditorFailed(false);
+    setReady(false);
+    setLeave(false);
+    setDownloadAnchor(null);
+  }
   const operation = useRef(false);
   const backButton = useRef<HTMLButtonElement>(null);
   const dismiss = useRef<() => void>(() => {});
@@ -194,7 +238,7 @@ function WhiteboardSession({
         focused.focus();
       }
     };
-  }, [controller]);
+  }, []);
   useEffect(() => {
     backButton.current?.focus();
   }, []);
@@ -291,6 +335,34 @@ function WhiteboardSession({
       if (active.current) {
         setError(error_ instanceof Error ? error_.message : "Could not save your drawing");
         setLeave(true);
+      }
+    } finally {
+      operation.current = false;
+      if (active.current) {
+        setWorking(false);
+      }
+    }
+  }
+  async function changeTab(tab?: BoardTab, rename?: { id: string; title: string }) {
+    if (operation.current || editorError || (tab && tab.id === selected)) {
+      return;
+    }
+    operation.current = true;
+    setWorking(true);
+    setError("");
+    try {
+      await controller.flush();
+      if (rename) {
+        await controller.renameTab(rename.id, rename.title);
+      } else {
+        const next = tab ?? (await controller.createTab());
+        if (active.current) {
+          select(next.id === tabs[0]?.id ? undefined : next.id);
+        }
+      }
+    } catch (error_) {
+      if (active.current) {
+        setError(error_ instanceof Error ? error_.message : "Could not change whiteboards");
       }
     } finally {
       operation.current = false;
@@ -408,13 +480,28 @@ function WhiteboardSession({
         </header>
         <div className={styles.workspace} data-testid="whiteboard-workspace">
           <div className={styles.canvas}>
+            <BoardTabs
+              tabs={tabs}
+              selected={selected}
+              busy={working || !!editorError || !state.connected}
+              agentWorking={agentState === "working"}
+              onSelect={(tab) => void changeTab(tab)}
+              onCreate={() => void changeTab()}
+              onRename={(id, title) => void changeTab(undefined, { id, title })}
+            />
             <div
+              id="board-canvas"
+              role="tabpanel"
+              aria-label={currentTab?.title ?? "Whiteboard"}
               className={styles["editor-frame"]}
               inert={working || loading || undefined}
               aria-busy={loading}
             >
               {state.scene ? (
-                <EditorBoundary onError={() => setEditorFailed(true)}>
+                <EditorBoundary
+                  key={controller.selectedId ?? "first"}
+                  onError={() => setEditorFailed(true)}
+                >
                   <Suspense fallback={null}>
                     <ActiveEditor
                       scene={state.scene}
@@ -451,6 +538,7 @@ function WhiteboardSession({
             )}
           </div>
           <ConversationDock
+            boardTitle={currentTab?.title}
             conversation={{
               ...conversation,
               sending: conversation.sending || working,
@@ -477,15 +565,30 @@ function WhiteboardSession({
                   {state.storageError ? <p>{state.storageError}</p> : null}
                 </>
               ),
-              action: access ? (
-                <button
-                  type="button"
-                  disabled={revoking || !state.connected}
-                  onClick={() => void revoke()}
-                >
-                  {revoking ? "Stopping…" : "Stop access"}
-                </button>
-              ) : null,
+              action: (
+                <>
+                  {otherActivity && (
+                    <button
+                      type="button"
+                      className={styles.destination}
+                      title={otherActivity.title}
+                      disabled={working}
+                      onClick={() => void changeTab(otherActivity)}
+                    >
+                      Open {otherActivity.title}
+                    </button>
+                  )}
+                  {access ? (
+                    <button
+                      type="button"
+                      disabled={revoking || !state.connected}
+                      onClick={() => void revoke()}
+                    >
+                      {revoking ? "Stopping…" : "Stop access"}
+                    </button>
+                  ) : null}
+                </>
+              ),
             }}
             recovery={
               <>

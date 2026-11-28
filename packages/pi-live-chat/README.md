@@ -73,7 +73,7 @@ unavailable; no automatic retry or send occurs.
 
 ## Conversation whiteboards
 
-The extension registers `board_read`, `board_apply` and the `/whiteboard` command.
+The extension registers `board_list`, `board_create`, `board_read`, `board_components`, `board_apply` and the `/whiteboard` command. Browser board prompts pin their board at Send. When naming another board, list the conversation’s tabs and pass the matching ID to read/apply; never guess among ambiguous names.
 For a supported connected conversation, tool access follows each request whether
 input comes from Herdr's terminal or Fernblick. Browser layout does not grant or
 revoke access. The backend derives the board from the validated Pi conversation;

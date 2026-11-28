@@ -1997,6 +1997,8 @@ it.each(["interactive", "extension"])(
       "board_read",
       "board_components",
       "board_apply",
+      "board_list",
+      "board_create",
     ]);
     expect(boardRequests(t)).toEqual([]);
     expect(t.pi.sendUserMessage).not.toHaveBeenCalled();
@@ -2118,6 +2120,8 @@ it("delivers visual board content to Pi while activating request-scoped edit too
     "board_read",
     "board_components",
     "board_apply",
+    "board_list",
+    "board_create",
   ]);
   await t.emit("agent_start");
   await t.emit("agent_settled");
@@ -2145,6 +2149,8 @@ it("advertises boards, dispatches private RPCs before commands, and gates read-o
     "board_read",
     "board_components",
     "board_apply",
+    "board_list",
+    "board_create",
   ]);
   const board = await activateBoard(t, "read");
   expect(t.pi.getActiveTools()).toEqual(["read", "bash", "board_read", "board_components"]);

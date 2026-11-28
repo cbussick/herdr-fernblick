@@ -212,6 +212,7 @@
   }
 
   .resize-row {
+    flex: none;
     position: static;
   }
 

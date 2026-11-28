@@ -13,6 +13,7 @@ import {
 import type { Target } from "../../packages/pi-live-chat/protocol.js";
 import {
   boardIdSchema,
+  boardTitleSchema,
   boardSceneSchema,
   MAX_BOARD_BYTES,
 } from "../../packages/pi-live-chat/boardProtocol.js";
@@ -168,7 +169,7 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
       return true;
     }
     const route = url.pathname.match(
-      /^\/api\/agents\/([^/]+)\/board(?:\/(save|send|prompt|revoke|events|export))?$/,
+      /^\/api\/agents\/([^/]+)\/board(?:\/(save|send|prompt|revoke|events|export|list|create|rename))?$/,
     );
     if (!route) {
       return false;
@@ -186,7 +187,11 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
       }
       const target = targetSchema.parse(Object.fromEntries(url.searchParams));
       const ctx = await context(pane, target);
-      await boards.open(ctx.key, ctx.validate);
+      const id = url.searchParams.get("boardId");
+      if (id !== null) {
+        ctx.id = boardIdSchema.parse(id);
+      }
+      await boards.open(await boards.ownedKey(ctx.key, ctx.id, ctx.validate), ctx.validate);
       ctx.validate();
       response.writeHead(200, {
         "Content-Type": "text/event-stream",
@@ -217,12 +222,13 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
         try {
           ctx.validate();
           const state = await boards.read(ctx.id);
+          const tabs = await boards.listTabs(ctx.key, ctx.validate);
           ctx.validate();
           if (closed) {
             return;
           }
           blocked = !response.write(
-            `data: ${JSON.stringify({ type: "changed", revision: state.revision, access: state.access, lastAuthor: state.lastAuthor, snapshots: state.snapshots.length })}\n\n`,
+            `data: ${JSON.stringify({ type: "changed", tabs, revision: state.revision, access: state.access, lastAuthor: state.lastAuthor, snapshots: state.snapshots.length })}\n\n`,
           );
           if (blocked) {
             blockedAt = Date.now();
@@ -240,6 +246,7 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
         dirty = true;
         void flush();
       };
+      const untabs = boards.subscribeTabs(ctx.key, notify);
       const unboard = boards.subscribe(ctx.id, notify);
       const unbridge = bridge.subscribe(() => {
         try {
@@ -268,6 +275,7 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
         closed = true;
         clearInterval(timer);
         streams.delete(response);
+        untabs();
         unboard();
         unbridge();
       });
@@ -283,16 +291,32 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
     );
     const input = openSchema.parse(raw);
     const ctx = await context(pane, input.target);
+    if (action === "list") {
+      json(response, await boards.listTabs(ctx.key, ctx.validate));
+      return true;
+    }
+    if (action === "create" || action === "rename") {
+      const title = z
+        .object({ title: action === "create" ? boardTitleSchema.optional() : boardTitleSchema })
+        .parse(raw).title;
+      const id = action === "rename" ? ownedSchema.parse(raw).boardId : undefined;
+      json(response, await boards.changeTab(ctx.key, title, id, ctx.validate));
+      return true;
+    }
     if (!action) {
-      const state = await boards.open(ctx.key, ctx.validate);
+      const id =
+        openSchema.extend({ boardId: boardIdSchema.optional() }).parse(raw).boardId ?? ctx.id;
+      const state = await boards.open(
+        await boards.ownedKey(ctx.key, id, ctx.validate),
+        ctx.validate,
+      );
       ctx.validate();
       json(response, state);
       return true;
     }
     const owned = ownedSchema.parse(raw);
-    if (owned.boardId !== ctx.id) {
-      throw new BoardError(403, "Whiteboard does not belong to this conversation");
-    }
+    await boards.ownedKey(ctx.key, owned.boardId, ctx.validate);
+    ctx.id = owned.boardId;
     if (action === "save") {
       const value = saveSchema.parse(raw);
       json(response, await boards.save(ctx.id, value.baseRevision, value.scene, ctx.validate));
@@ -353,7 +377,10 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
             "Board changed before sending. Review it before sending again.",
           );
         }
-        grant = boards.grant(ctx.id, input.target, "edit", value.revision);
+        grant = boards.grant(ctx.id, input.target, "edit", value.revision, "request", {
+          key: ctx.key,
+          pinned: true,
+        });
         const reply = await bridge.request(ctx.agent, input.target, {
           action: "send",
           text: value.text,

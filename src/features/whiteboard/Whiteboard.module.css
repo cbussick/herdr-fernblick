@@ -97,7 +97,8 @@
 }
 
 .editor-frame {
-  height: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -176,8 +177,91 @@
   }
 }
 
+.tabs {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  min-height: 44px;
+  gap: 4px;
+  padding-inline: 8px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tab-strip {
+  display: flex;
+  min-width: 0;
+  overflow: auto;
+}
+
+.tab-strip button,
+.tab-action,
+.rename button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0 12px;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 0;
+  font: inherit;
+}
+
+.tab-strip button {
+  border-bottom: 3px solid transparent;
+}
+
+.tab-strip [aria-selected="true"] {
+  color: var(--color-accent);
+  border-bottom-color: var(--color-accent);
+  font-weight: 700;
+}
+
+.tab-title {
+  max-width: min(22ch, 40vw);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.destination {
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rename {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding-inline: 8px;
+  background: var(--color-surface);
+}
+
+.rename input {
+  min-width: 0;
+  max-width: 25rem;
+  flex: 1;
+  font: inherit;
+}
+
 .canvas {
   position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;

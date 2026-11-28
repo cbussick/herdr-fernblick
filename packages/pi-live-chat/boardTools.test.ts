@@ -109,6 +109,8 @@ it("keeps connected tools available across long idle periods and settlement with
     "board_read",
     "board_components",
     "board_apply",
+    "board_list",
+    "board_create",
   ]);
   expect(t.frames.map((f) => f.action)).toEqual(["begin"]);
   t.tools.settled();
@@ -129,6 +131,32 @@ it("keeps connected tools available across long idle periods and settlement with
   t.tools.revoke();
   await t.tools.connected();
   expect(t.pi.getActiveTools()).not.toContain("board_apply");
+});
+
+it("discovers without opening a scene and sends explicit board IDs separately from the grant", async () => {
+  const t = setup();
+  await available(t);
+  const listing = t.run("board_list");
+  expect(t.frames.at(-1)).toMatchObject({ type: "board-control", action: "list" });
+  t.reply(undefined, { count: 1, boards: [{ id: t.grant.boardId, title: "Overview" }] });
+  await listing;
+  const id = "b".repeat(64);
+  const creating = t.run("board_create", { title: "API sketch" });
+  expect(t.frames.at(-1)?.action).toBe("grant");
+  t.reply(undefined, { grant: t.grant });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(t.frames.at(-1)).toMatchObject({ action: "create", title: "API sketch" });
+  t.reply(undefined, { id, title: "API sketch" });
+  await creating;
+  const reading = t.run("board_read", { boardId: id, includeImage: false });
+  expect(t.frames.at(-1)).toMatchObject({
+    action: "read-tab",
+    boardId: t.grant.boardId,
+    selectedBoardId: id,
+  });
+  t.reply(undefined, { revision: 0, elements: [] });
+  await reading;
 });
 
 it("does not expire ordinary access during slow preflight compaction or a long running task", async () => {
@@ -437,7 +465,7 @@ const apply = () => ({
 
 it("registers hidden/default-inactive tools and a hook without new input cannot grant access", async () => {
   const t = setup();
-  expect(t.pi.registerTool).toHaveBeenCalledTimes(3);
+  expect(t.pi.registerTool).toHaveBeenCalledTimes(5);
   await expect(t.run("board_components")).rejects.toThrow("No active");
   for (const tool of t.definitions.values()) {
     expect(tool).toMatchObject({ exposure: "hidden", defaultActive: false });
@@ -503,6 +531,8 @@ it("awaits activation, preserves unrelated tools, and keeps grant tokens out of 
     "board_read",
     "board_components",
     "board_apply",
+    "board_list",
+    "board_create",
   ]);
   for (const tool of t.definitions.values()) {
     expect(tool).toMatchObject({ defaultActive: false, exposure: "direct" });

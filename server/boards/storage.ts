@@ -3,6 +3,8 @@ import { z } from "zod";
 import { sameTarget } from "../../packages/pi-live-chat/protocol.js";
 import {
   MAX_BOARD_BYTES,
+  MAX_BOARD_TABS,
+  boardTitleSchema,
   MAX_BOARD_PNG_BYTES,
   boardIdSchema,
   boardRequestSchema,
@@ -14,6 +16,7 @@ import type {
   BoardRequest,
   BoardScene,
   BoardState,
+  BoardTab,
   BoardTarget,
 } from "../../packages/pi-live-chat/boardProtocol.js";
 import { flowCatalog, flowComponentPropsSchema } from "../../packages/pi-live-chat/flowProtocol.js";
@@ -32,6 +35,17 @@ export { BoardError } from "./errors.js";
 const storedStateSchema = boardStateSchema.extend({ sessionKey: z.string().optional() });
 type StoredState = z.infer<typeof storedStateSchema>;
 const sessionKeySchema = z.tuple([z.string(), z.string()]);
+const tabEntry = z.object({ token: z.string().uuid().nullable(), title: boardTitleSchema });
+const tabEntries = z
+  .array(tabEntry)
+  .min(1)
+  .max(MAX_BOARD_TABS)
+  .refine(
+    (entries) =>
+      entries[0].token === null &&
+      new Set(entries.map((entry) => entry.token)).size === entries.length,
+  );
+const childKey = (key: string, token: string) => JSON.stringify([key, "tab", token]);
 const snapshotSchema = z.object({
   id: z.string(),
   revision: z.number(),
@@ -61,8 +75,10 @@ type GrantRecord = {
   timer?: ReturnType<typeof setTimeout>;
   lifetime: "request" | "connection";
   results: Map<string, { fingerprint: string; result: ApplyResult }>;
-  // At most the 2,000 live shape IDs; no scene/assets or capability data retained.
-  observed: Map<string, { revision: number; fingerprint: string }>;
+  collection?: { key: string; pinned: boolean };
+  activityId?: string;
+  // Observations of a shape on one board never authorize edits on another.
+  observations: Map<string, Map<string, { revision: number; fingerprint: string }>>;
 };
 const validRevision = (revision: number) =>
   requireBoard(Number.isSafeInteger(revision) && revision >= 0, 400, "Invalid board revision");
@@ -196,7 +212,9 @@ export class BoardStore {
     const publicState: StoredState = { ...state };
     delete publicState.sessionKey;
     this.expire();
-    const records = [...this.grants.values()].filter((g) => g.grant.boardId === state.id);
+    const records = [...this.grants.values()].filter(
+      (g) => g.grant.boardId === state.id || g.activityId === state.id,
+    );
     // A single public status summarizes possibly several runtimes; no capability
     // token or target identity is ever placed in the browser's board state.
     records.sort(
@@ -224,6 +242,79 @@ export class BoardStore {
         /* Consumers own notification error reporting. */
       }
     }
+  }
+
+  private async entries(key: string) {
+    const data = await this.disk.read(`${BoardStore.idFor(key)}.tabs.json`, 32 * 1024);
+    return data
+      ? tabEntries.parse(JSON.parse(data.toString("utf8")))
+      : [{ token: null, title: "Overview" }];
+  }
+
+  private tabId(key: string, token: string | null) {
+    return BoardStore.idFor(token ? childKey(key, token) : key);
+  }
+
+  private directoryChannel(key: string) {
+    return BoardStore.idFor(JSON.stringify(["board-directory", key]));
+  }
+
+  subscribeTabs(key: string, listener: () => void) {
+    return this.subscribe(this.directoryChannel(key), listener);
+  }
+
+  async listTabs(key: string, authorize?: () => void): Promise<Array<BoardTab>> {
+    const check = this.guard(authorize);
+    check();
+    const entries = await this.entries(key);
+    check();
+    const working = new Set([...this.grants.values()].map((record) => record.activityId));
+    return entries.map(({ title, token }) => {
+      const id = this.tabId(key, token);
+      return { id, title, agentWorking: working.has(id) };
+    });
+  }
+
+  async changeTab(
+    key: string,
+    title: string | undefined,
+    id: string | undefined,
+    authorize: () => void,
+  ) {
+    const check = this.guard(authorize);
+    check();
+    const root = BoardStore.idFor(key);
+    return this.serial(root, async () => {
+      const entries = await this.entries(key);
+      let entry;
+      if (id) {
+        entry = entries.find((item) => this.tabId(key, item.token) === id);
+        requireBoard(entry && title, 403, "Whiteboard does not belong to this conversation");
+        entry.title = boardTitleSchema.parse(title);
+      } else {
+        requireBoard(entries.length < MAX_BOARD_TABS, 409, "Whiteboard tab limit reached");
+        entry = {
+          token: randomUUID(),
+          title: boardTitleSchema.parse(title ?? `Board ${entries.length + 1}`),
+        };
+        entries.push(entry);
+      }
+      await this.disk.write(`${root}.tabs.json`, Buffer.from(JSON.stringify(entries)), check);
+      this.notify(this.directoryChannel(key));
+      return { id: this.tabId(key, entry.token), title: entry.title };
+    });
+  }
+
+  async ownedKey(key: string, id: string, authorize: () => void) {
+    authorize();
+    if (id === BoardStore.idFor(key)) {
+      return key;
+    }
+    const entries = await this.entries(key);
+    authorize();
+    const entry = entries.find((item) => this.tabId(key, item.token) === id);
+    requireBoard(entry?.token, 403, "Whiteboard does not belong to this conversation");
+    return childKey(key, entry.token);
   }
 
   async open(sessionKey: string, authorize?: () => void): Promise<BoardState> {
@@ -286,6 +377,14 @@ export class BoardStore {
           raw = JSON.parse(state.sessionKey);
         } catch {
           return;
+        }
+        const child = z.tuple([z.string(), z.literal("tab"), z.string().uuid()]).safeParse(raw);
+        if (child.success) {
+          try {
+            raw = JSON.parse(child.data[0]);
+          } catch {
+            return;
+          }
         }
         const key = sessionKeySchema.safeParse(raw);
         requireBoard(BoardStore.idFor(state.sessionKey) === id, 500, "Invalid board ownership");
@@ -467,6 +566,7 @@ export class BoardStore {
     mode: "read" | "edit",
     revision: number,
     lifetime: "request" | "connection" = "request",
+    collection?: GrantRecord["collection"],
   ): BoardGrant {
     this.alive();
     validId(boardId);
@@ -493,7 +593,8 @@ export class BoardStore {
       expiresAt: Date.now() + PENDING_MS,
       timer: this.expirationTimer(grant.grantId, PENDING_MS),
       results: new Map(),
-      observed: new Map(),
+      observations: new Map(),
+      collection,
     };
     this.grants.set(grant.grantId, record);
     this.notify(boardId);
@@ -548,20 +649,24 @@ export class BoardStore {
     );
     const parsed = boardRequestSchema.safeParse(JSON.parse(encoded));
     requireBoard(parsed.success, 400, "Invalid board request");
-    const request = parsed.data;
-    const record = this.authorized(
-      request,
-      request.action === "read" || request.action === "apply",
-    );
+    const wire = parsed.data;
+    const targeted = wire.action === "read-tab" || wire.action === "apply-tab";
+    requireBoard(!targeted || wire.selectedBoardId, 400, "Missing whiteboard target");
+    const request = {
+      ...wire,
+      action:
+        wire.action === "read-tab" ? "read" : wire.action === "apply-tab" ? "apply" : wire.action,
+    };
+    const needsActive = request.action !== "activate" && request.action !== "revoke";
+    const record = this.authorized(request, needsActive);
     const check = () => {
       checkTarget();
       requireBoard(
-        this.authorized(request, request.action === "read" || request.action === "apply") ===
-          record,
+        this.authorized(request, needsActive) === record,
         403,
         "Board grant was replaced",
       );
-      if (request.action === "apply") {
+      if (request.action === "apply" || request.action === "create") {
         requireBoard(record.grant.mode === "edit", 403, "Board grant is read-only");
       }
     };
@@ -570,6 +675,49 @@ export class BoardStore {
       this.revoke(request.grantId);
       return { revoked: true };
     }
+    let boardId = request.boardId;
+    const collection = record.collection;
+    if (request.action === "list" || request.action === "create") {
+      requireBoard(collection, 403, "Board directory access not granted");
+      if (request.action === "list") {
+        const boards = await this.listTabs(collection.key, check);
+        return { count: boards.length, boards, pinnedBoardId: collection.pinned ? boardId : null };
+      }
+      const tab = await this.changeTab(
+        collection.key,
+        boardTitleSchema.parse(request.title),
+        undefined,
+        check,
+      );
+      check();
+      record.activityId = tab.id;
+      this.notify(this.directoryChannel(collection.key));
+      return tab;
+    }
+    if (request.action === "read" || request.action === "apply") {
+      boardId = request.selectedBoardId ?? request.boardId;
+      if (!collection) {
+        requireBoard(boardId === request.boardId, 403, "Board selection not authorized");
+      } else if (request.selectedBoardId && boardId !== request.boardId) {
+        const key = await this.ownedKey(collection.key, boardId, check);
+        await this.open(key, check);
+      } else if (!request.selectedBoardId && !collection.pinned) {
+        requireBoard(
+          (await this.listTabs(collection.key, check)).length === 1,
+          409,
+          "Multiple whiteboards. Use board_list and specify a boardId; ask the user if unclear.",
+        );
+      }
+      check();
+      if (request.action === "apply" && collection && record.activityId !== boardId) {
+        record.activityId = boardId;
+        this.notify(this.directoryChannel(collection.key));
+      }
+    }
+    const observedShapes =
+      record.observations.get(boardId) ??
+      new Map<string, { revision: number; fingerprint: string }>();
+    record.observations.set(boardId, observedShapes);
     let reading:
       | {
           summary: ReturnType<typeof summarize>;
@@ -578,7 +726,7 @@ export class BoardStore {
           observations: Array<[string, string]>;
         }
       | undefined;
-    const result = await this.serial(request.boardId, async () => {
+    const result = await this.serial(boardId, async () => {
       check();
       if (request.action === "apply") {
         requireBoard(
@@ -588,7 +736,7 @@ export class BoardStore {
         );
         validRevision(request.baseRevision);
         const fingerprint = createHash("sha256")
-          .update(JSON.stringify([request.baseRevision, request.operations]))
+          .update(JSON.stringify([boardId, request.baseRevision, request.operations]))
           .digest("hex");
         const previous = record.results.get(request.operationId);
         if (previous) {
@@ -606,7 +754,7 @@ export class BoardStore {
           409,
           "Grant operation limit reached; request a new grant",
         );
-        const state = await this.existing(request.boardId);
+        const state = await this.existing(boardId);
         check();
         requireBoard(
           request.baseRevision <= state.revision,
@@ -639,7 +787,7 @@ export class BoardStore {
               break;
             }
             const element = elements.get(id);
-            const observed = record.observed.get(id);
+            const observed = observedShapes.get(id);
             if (!element || element.isDeleted) {
               reasons.set(op.id, "dependency_deleted");
             } else if (observed?.revision !== request.baseRevision) {
@@ -679,7 +827,7 @@ export class BoardStore {
         record.results.set(request.operationId, { fingerprint, result });
         return structuredClone(result);
       }
-      const state = await this.existing(request.boardId);
+      const state = await this.existing(boardId);
       check();
       if (request.action === "activate") {
         if (record.state === "pending") {
@@ -756,17 +904,17 @@ export class BoardStore {
       requireBoard(png.length <= MAX_BOARD_PNG_BYTES, 413, "Rendered board PNG exceeds 2 MiB");
       image = { mimeType: "image/png", data: png.toString("base64") };
     }
-    await this.serial(request.boardId, async () => {
+    await this.serial(boardId, async () => {
       check();
       // Only a successful read may authorize later comparisons. Failed renders
       // must not record observations the model never received.
-      for (const id of record.observed.keys()) {
+      for (const id of observedShapes.keys()) {
         if (!captured.liveIds.has(id)) {
-          record.observed.delete(id);
+          observedShapes.delete(id);
         }
       }
       for (const [id, fingerprint] of captured.observations) {
-        record.observed.set(id, { revision: captured.summary.revision, fingerprint });
+        observedShapes.set(id, { revision: captured.summary.revision, fingerprint });
       }
     });
     check();
@@ -781,7 +929,10 @@ export class BoardStore {
     clearTimeout(record.timer);
     this.grants.delete(grantId);
     record.results.clear();
-    record.observed.clear();
+    record.observations.clear();
+    if (record.collection && record.activityId) {
+      this.notify(this.directoryChannel(record.collection.key));
+    }
     this.notify(record.grant.boardId);
   }
   revokeTarget(target: BoardTarget): void {

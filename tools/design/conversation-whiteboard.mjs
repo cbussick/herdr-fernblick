@@ -125,7 +125,22 @@ try {
           requests = [];
         page.on("pageerror", (error) => errors.push(error.message));
         await page.addInitScript(
-          ({ snapshot }) => {
+          ({ snapshot, boardId }) => {
+            window.fixtureTabs = [{ id: boardId, title: "Overview" }];
+            window.fixtureBoardHint = () =>
+              window.fixtureSources
+                .filter((source) => source.url.includes("/board/"))
+                .forEach((source) =>
+                  source.onmessage?.({
+                    data: JSON.stringify({
+                      type: "changed",
+                      revision: 1,
+                      access: null,
+                      lastAuthor: "human",
+                      tabs: window.fixtureTabs,
+                    }),
+                  }),
+                );
             window.fixtureSources = [];
             window.EventSource = class {
               constructor(url) {
@@ -136,6 +151,8 @@ try {
                     () => this.onmessage?.({ data: JSON.stringify(snapshot) }),
                     20,
                   );
+                } else {
+                  this.timer = setTimeout(() => window.fixtureBoardHint(), 20);
                 }
               }
               close() {
@@ -150,15 +167,18 @@ try {
                   source.onmessage?.({ data: JSON.stringify({ ...snapshot, busy: true, seq: 2 }) }),
                 );
           },
-          { snapshot },
+          { snapshot, boardId: board.id },
         );
-        await page.route("**/*", (route) => {
+        await page.route("**/*", async (route) => {
           const url = new URL(route.request().url());
           if (url.origin !== origin) {
             return route.abort();
           }
           if (!url.pathname.startsWith("/api/")) {
             return route.continue();
+          }
+          if (url.pathname === `/api/sessions/${target.sessionId}`) {
+            return route.fulfill({ json: { agent, chat: null } });
           }
           if (url.pathname === "/api/agents") {
             return route.fulfill({
@@ -169,8 +189,27 @@ try {
               },
             });
           }
+          if (url.pathname.endsWith("/board/create") || url.pathname.endsWith("/board/rename")) {
+            const tab = await page.evaluate(({ boardId, title }) => {
+              const tab = boardId
+                ? window.fixtureTabs.find((t) => t.id === boardId)
+                : { id: "b".repeat(64), title: "Board 2" };
+              if (boardId) {
+                tab.title = title;
+              } else {
+                window.fixtureTabs.push(tab);
+              }
+              window.fixtureBoardHint();
+              return tab;
+            }, route.request().postDataJSON());
+            return route.fulfill({ json: tab });
+          }
           if (url.pathname.endsWith("/board")) {
-            return route.fulfill({ json: board });
+            const id = route.request().postDataJSON().boardId ?? board.id;
+            return route.fulfill({
+              json:
+                id === board.id ? board : { ...board, id, scene: { ...board.scene, elements: [] } },
+            });
           }
           if (url.pathname.endsWith("/prompt")) {
             const body = route.request().postDataJSON();
@@ -205,6 +244,15 @@ try {
         );
         const input = dialog.getByRole("textbox", { name: "Message the agent" });
         await input.fill("Keep this draft");
+        await dialog.getByRole("button", { name: "New whiteboard" }).click();
+        await dialog.getByRole("tab", { name: "Board 2", selected: true }).waitFor();
+        await dialog.getByRole("button", { name: "Rename whiteboard" }).click();
+        await dialog.getByRole("textbox", { name: "Whiteboard name" }).fill("API sketch");
+        await dialog.getByRole("button", { name: "Save", exact: true }).click();
+        await dialog.getByRole("tab", { name: "API sketch", selected: true }).waitFor();
+        await dialog.getByRole("tab", { name: "Overview" }).click();
+        await dialog.getByRole("tab", { name: "Overview", selected: true }).waitFor();
+        assert.equal(await input.inputValue(), "Keep this draft");
         const dock = dialog.getByTestId("whiteboard-conversation");
         const splitter = dialog.getByTestId("whiteboard-conversation-resize");
         const isDesktop = layout === "desktop";
@@ -348,13 +396,24 @@ try {
             "collapsed default survives closing/reopening the board",
           );
         }
+        await dialog.getByRole("tab", { name: "API sketch" }).click();
+        await dialog.getByRole("tab", { name: "API sketch", selected: true }).waitFor();
         await input.fill("Add an arrow.");
         await dialog.getByRole("button", { name: "Send", exact: true }).click();
         await page.waitForTimeout(100);
         assert.equal(requests.length, 2);
         assert.equal(requests[1].path, "/api/agents/w1%3Ap1/board/prompt");
         assert.equal(requests[1].body.uploadId, undefined);
-        await page.evaluate(() => window.fixtureWorking());
+        await dialog.getByRole("tab", { name: "Overview" }).click();
+        await page.evaluate(() => {
+          // Another participant creates a board while our prompt is running.
+          window.fixtureTabs.push({ id: "c".repeat(64), title: "Alternative", agentWorking: true });
+          window.fixtureBoardHint();
+          window.fixtureWorking();
+        });
+        await dialog.getByRole("tab", { name: "Overview", selected: true }).waitFor();
+        await dialog.getByRole("button", { name: "Open Alternative" }).waitFor();
+        assert.equal(requests[1].body.boardId, "b".repeat(64));
         await dialog
           .getByTestId("whiteboard-activity")
           .getByText("Working", { exact: true })
@@ -390,13 +449,13 @@ try {
       );
       await stale.route("**/api/**", (route) =>
         route.fulfill({
-          json: { agents: [agent], tabs: [], workspaces: [{ workspace_id: "w1", label: "FeBO" }] },
+          json: route.request().url().includes("/api/sessions/")
+            ? { agent, chat: null }
+            : { agents: [agent], tabs: [], workspaces: [{ workspace_id: "w1", label: "FeBO" }] },
         }),
       );
       await stale.goto(origin + "/?pane=w1%3Ap1&session=old-session&whiteboard=1");
-      await stale
-        .getByText("This whiteboard link belongs to a different Pi conversation.")
-        .waitFor();
+      await stale.getByText("This pane is now running a different conversation.").waitFor();
       assert.equal(await stale.getByTestId("whiteboard").count(), 0);
       await stale.close();
     } finally {
