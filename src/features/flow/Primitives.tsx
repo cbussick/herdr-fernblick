@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { NodeResizer } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
 import type {
@@ -8,7 +9,7 @@ import type { PrimitiveNode } from "./model";
 import styles from "./Primitives.module.css";
 
 /** Trusted SVG elements only. Never parse markup or spread user-supplied attributes. */
-export function PrimitiveSvg({
+export const PrimitiveSvg = memo(function PrimitiveSvg({
   shape,
   drawing,
 }: {
@@ -62,7 +63,7 @@ export function PrimitiveSvg({
       </g>
     </svg>
   );
-}
+});
 export function PrimitiveView({ id, data, selected, draggable }: NodeProps<PrimitiveNode>) {
   return (
     <div className={styles.node} data-testid={`primitive-${id}`} data-selected={selected}>

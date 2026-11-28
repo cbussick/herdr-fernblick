@@ -1,4 +1,4 @@
-import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 function local(event: ReactPointerEvent<SVGSVGElement>) {
@@ -27,12 +27,13 @@ import { InkContext } from "./inkContext";
 export type Tool = "select" | "draw" | "erase" | "pan";
 
 export function InkView({ id, data, selected }: NodeProps<InkNode>) {
-  const context = useContext(InkContext);
+  const hidden = useContext(InkContext);
+  const path = useMemo(() => pathFromOutline(outline(data)), [data]);
   return (
     <div
       className={styles["ink-node"]}
       data-testid={`stroke-${id}`}
-      style={{ opacity: context.hidden.has(id) ? 0 : 1 }}
+      style={{ opacity: hidden.has(id) ? 0 : 1 }}
     >
       <NodeResizer
         isVisible={selected}
@@ -41,8 +42,6 @@ export function InkView({ id, data, selected }: NodeProps<InkNode>) {
         color={data.color}
         handleClassName={styles["no-drag"]}
         lineClassName={styles["no-drag"]}
-        onResizeStart={() => context.start(id)}
-        onResizeEnd={() => requestAnimationFrame(() => context.finish(id))}
       />
       <svg
         viewBox={`0 0 ${data.w} ${data.h}`}
@@ -50,7 +49,7 @@ export function InkView({ id, data, selected }: NodeProps<InkNode>) {
         className={styles["ink-svg"]}
         aria-label="Freehand stroke"
       >
-        <path d={pathFromOutline(outline(data))} fill={data.color} />
+        <path d={path} fill={data.color} />
       </svg>
     </div>
   );
@@ -189,7 +188,6 @@ export function InkSurface({
   nodes,
   onCommit,
   onHidden,
-  onViewport,
   onMessage,
 }: {
   tool: "draw" | "erase";
@@ -198,7 +196,6 @@ export function InkSurface({
   nodes: Array<CanvasNode>;
   onCommit: (before: Array<InkNode>, after: Array<InkNode>) => void;
   onHidden: (ids: Set<string>) => void;
-  onViewport: (v: Viewport) => void;
   onMessage: (message: string) => void;
 }) {
   const flow = useReactFlow<CanvasNode>();
@@ -275,7 +272,6 @@ export function InkSurface({
         zoom,
       };
       void flow.setViewport(next);
-      onViewport(next);
     };
     // iPadOS Scribble can swallow alternate pen strokes even with touch-action:none
     // and pointerdown.preventDefault. Cancel the *native touchstart* default too,
@@ -300,7 +296,7 @@ export function InkSurface({
         element.removeEventListener("touchstart", suppressScribble);
       }
     };
-  }, [flow, onViewport]);
+  }, [flow]);
   function point(event: { clientX: number; clientY: number; pressure: number }): InkPoint {
     const p = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
     return [
@@ -412,7 +408,6 @@ export function InkSurface({
         const start = pinch.current;
         const next = gestureViewport(start.viewport, start.first, start.second, first, second);
         void flow.setViewport(next);
-        onViewport(next);
       }
       return;
     }

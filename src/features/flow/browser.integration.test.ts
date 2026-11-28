@@ -272,10 +272,11 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     await page.mouse.move(box.x + box.width / 2, box.y + 25);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 110, box.y + 95, { steps: 12 });
+    expect((await node.boundingBox())?.x).toBeGreaterThan(box.x);
+    expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(0);
     await page.mouse.up();
-    await page.waitForFunction(
-      () => window.flowTest.changes.at(-1)?.elements.find((e) => e.id === "movable")?.x !== 100,
-    );
+    await page.waitForFunction(() => window.flowTest.events.at(-1) === "idle");
+    expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(1);
     const moved = await page.evaluate(
       () => window.flowTest.changes.at(-1)!.elements.find((e) => e.id === "movable")!,
     );
@@ -297,6 +298,64 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
       )
       .toBe(moved.x);
     expect(await page.evaluate(() => window.flowTest.errors)).toEqual([]);
+  });
+
+  it("publishes an interrupted drag before reporting idle on blur", async () => {
+    await loadEditor();
+    const scene = fromDiagram(
+      { nodes: [makeNode("card", 200, 200, defaults("card"), "drag")], edges: [] },
+      empty,
+    );
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
+    const box = await page.getByTestId("component-drag").boundingBox();
+    if (!box) {
+      throw new Error("Missing drag target");
+    }
+    await page.mouse.move(box.x + box.width / 2, box.y + 30);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(box.x + box.width / 2 + 90, box.y + 50, { steps: 6 });
+      expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(0);
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      await page.waitForFunction(() => window.flowTest.events.at(-1) === "idle");
+      const changes = await page.evaluate(() => window.flowTest.changes);
+      expect(changes).toHaveLength(1);
+      expect(changes[0].elements[0].x).toBeGreaterThan(200);
+    } finally {
+      await page.mouse.up();
+    }
+  });
+
+  it("mounts only nearby elements on a large board without removing distant tables from edits", async () => {
+    await loadEditor();
+    const tables = Array.from({ length: 84 }, (_, i) =>
+      makeNode("table", 480 * i, 0, defaults("table"), `table-${i}`),
+    );
+    const scene = fromDiagram({ nodes: tables, edges: [] }, empty);
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
+    const mounted = page.locator('[data-kind="table"]');
+    await page.waitForFunction(() => {
+      const count = document.querySelectorAll('[data-kind="table"]').length;
+      return count > 0 && count < 50;
+    });
+    const mountedIds = () =>
+      mounted.evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-testid")));
+    const before = await mountedIds();
+    await page.mouse.move(1040, 320);
+    await page.mouse.down({ button: "middle" });
+    await page.mouse.move(260, 320, { steps: 12 });
+    await page.mouse.up({ button: "middle" });
+    await expect
+      .poll(async () => (await mountedIds()).some((id) => !before.includes(id)))
+      .toBe(true);
+    expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(0);
+    // Delete a visible node. A culled node must not be mistaken for a deletion.
+    await mounted.nth(Math.floor((await mounted.count()) / 2)).click({ position: { x: 8, y: 4 } });
+    await page.keyboard.press("Delete");
+    await page.waitForFunction(() => window.flowTest.changes.length > 0);
+    const elements = await page.evaluate(() => window.flowTest.changes.at(-1)!.elements);
+    expect(elements).toHaveLength(tables.length);
+    expect(elements.filter((e) => e.isDeleted)).toHaveLength(1);
   });
 
   it("saves connection label and color through the dialog submit button", async () => {
@@ -357,7 +416,10 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + 95, box.y + 60, { steps: 10 });
+    expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(0);
     await page.mouse.up();
+    await page.waitForFunction(() => window.flowTest.events.at(-1) === "idle");
+    expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(1);
     await expect
       .poll(() =>
         page.evaluate(

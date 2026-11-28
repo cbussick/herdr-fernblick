@@ -15,15 +15,7 @@ import "@xyflow/react/dist/style.css";
 import "@fontsource/nunito/400.css";
 import "@fontsource/nunito/600.css";
 import "@fontsource/nunito/700.css";
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
   addEdge,
   applyEdgeChanges,
@@ -39,7 +31,15 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
-import type { Connection, Edge, Viewport } from "@xyflow/react";
+import type {
+  Connection,
+  Edge,
+  EdgeChange,
+  IsValidConnection,
+  NodeChange,
+  NodeMouseHandler,
+  EdgeMouseHandler,
+} from "@xyflow/react";
 import { Copy, Download, Pencil, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { ComponentView, Icon } from "./Components";
 import { EditContext } from "./componentPresentation";
@@ -55,6 +55,15 @@ import { catalogEntry, defaults, edgeOptions, kinds, makeId, makeNode } from "./
 import type { ComponentData, ComponentNode, CanvasNode, Kind } from "./model";
 import styles from "./Playground.module.css";
 
+const fitOptions = { padding: 0.18 };
+// Keep small scenes mounted; reserve viewport checks and mount churn for larger boards.
+const viewportCullingThreshold = 50;
+function deselect<T extends { selected?: boolean }>(item: T): T {
+  return item.selected ? { ...item, selected: false } : item;
+}
+const deleteKeys = ["Backspace", "Delete"];
+const minimapColor = (node: CanvasNode) =>
+  node.type === "primitive" ? node.data.drawing.stroke : node.data.color || "#cbd5e1";
 const nodeTypes = { component: ComponentView, ink: InkView, primitive: PrimitiveView };
 type Editing = { data: ComponentData } & (
   | { id: string; position?: never; parentId?: never }
@@ -76,7 +85,6 @@ function Playground(props: BoardEditorProps) {
   const [replacementBusy, setReplacementBusy] = useState(false);
   const [nodes, setNodes] = useState(initial.nodes);
   const [edges, setEdges] = useState(initial.edges);
-  const [, setViewport] = useState<Viewport | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [picking, setPicking] = useState(false);
   const pickerTrigger = useRef<HTMLElement | null>(null);
@@ -89,7 +97,7 @@ function Playground(props: BoardEditorProps) {
   const [hiddenInk, setHiddenInk] = useState(new Set<string>());
   const [message, setMessage] = useState("");
   const flow = useReactFlow<CanvasNode>();
-  const changed = useRef(false);
+  const pending = useRef<"edit" | "geometry" | null>(null);
   const historyGroup = useRef<symbol | undefined>(undefined);
   const historyFrame = useRef<number | null>(null);
   const [revision, setRevision] = useState(0);
@@ -104,10 +112,9 @@ function Playground(props: BoardEditorProps) {
         historyGroup.current = undefined;
       }
     });
-    changed.current = true;
+    pending.current = "edit";
     setRevision((v) => v + 1);
-    setViewport(flow.getViewport());
-  }, [flow]);
+  }, []);
   const history = useBoardHistory(
     () => base.current,
     (next) => {
@@ -116,7 +123,7 @@ function Playground(props: BoardEditorProps) {
       }
       const diagram = toDiagram(next);
       base.current = next;
-      changed.current = false;
+      pending.current = null;
       setNodes(diagram.nodes);
       setEdges(diagram.edges);
       callbacks.current.onChange(next);
@@ -131,8 +138,8 @@ function Playground(props: BoardEditorProps) {
   );
   function chooseTool(next: Tool) {
     setTool(next);
-    setNodes((current) => current.map((n) => ({ ...n, selected: false })));
-    setEdges((current) => current.map((e) => ({ ...e, selected: false })));
+    setNodes((current) => current.map(deselect));
+    setEdges((current) => current.map(deselect));
   }
   function commitInk(before: Array<InkNode>, after: Array<InkNode>) {
     if (!before.length && !after.length) {
@@ -150,35 +157,33 @@ function Playground(props: BoardEditorProps) {
   );
   // External generations and lock transitions invalidate local editor UI before
   // children render, rather than first committing a stale interactive canvas.
-  const incoming = useMemo(() => {
-    try {
-      return { diagram: toDiagram(scene), error: null };
-    } catch (error) {
-      return { diagram: null, error: String(error) };
-    }
-  }, [scene]);
-  const [renderedGeneration, setRenderedGeneration] = useState(generation);
+  const [incoming, setIncoming] = useState<{ generation: number; error: string | null }>({
+    generation,
+    error: null,
+  });
   const [renderedLocked, setRenderedLocked] = useState(locked);
-  if (renderedGeneration !== generation) {
-    setRenderedGeneration(generation);
-  }
-  if (renderedGeneration !== generation && incoming.diagram) {
-    const next = incoming.diagram;
-    setNodes(next.nodes);
-    setEdges(next.edges);
-    setHiddenInk(new Set());
-    setPicking(false);
-    setEditing(null);
-    setEdgeEditing(null);
-    setPendingImport(null);
+  if (incoming.generation !== generation) {
+    try {
+      const next = toDiagram(scene);
+      setNodes(next.nodes);
+      setEdges(next.edges);
+      setHiddenInk(new Set());
+      setPicking(false);
+      setEditing(null);
+      setEdgeEditing(null);
+      setPendingImport(null);
+      setIncoming({ generation, error: null });
+    } catch (error) {
+      setIncoming({ generation, error: String(error) });
+    }
   }
   if (renderedLocked !== locked) {
     setRenderedLocked(locked);
     if (locked) {
       setPicking(false);
       setTool("select");
-      setNodes((current) => current.map((node) => ({ ...node, selected: false })));
-      setEdges((current) => current.map((edge) => ({ ...edge, selected: false })));
+      setNodes((current) => current.map(deselect));
+      setEdges((current) => current.map(deselect));
       setEditing(null);
       setEdgeEditing(null);
       setPendingImport(null);
@@ -229,10 +234,14 @@ function Playground(props: BoardEditorProps) {
   }, []);
   // Effects are ordered: publish final edits before announcing gesture/modal idle.
   useLayoutEffect(() => {
-    if (!changed.current || appliedGeneration.current !== generation) {
+    if (
+      !pending.current ||
+      (pending.current === "geometry" && pointerIds.current.size) ||
+      appliedGeneration.current !== generation
+    ) {
       return;
     }
-    changed.current = false;
+    pending.current = null;
     try {
       const next = fromDiagram({ nodes, edges }, base.current);
       if (JSON.stringify(next) !== JSON.stringify(base.current)) {
@@ -249,14 +258,14 @@ function Playground(props: BoardEditorProps) {
     if (appliedGeneration.current === generation) {
       return;
     }
-    if (!incoming.diagram) {
+    if (incoming.error !== null) {
       onError(incoming.error);
       return;
     }
     try {
       history.reconcile(base.current, scene);
       base.current = scene;
-      changed.current = false;
+      pending.current = null;
       historyGroup.current = undefined;
       appliedGeneration.current = generation;
     } catch (error) {
@@ -285,28 +294,56 @@ function Playground(props: BoardEditorProps) {
     callbacks.current.onInteraction?.(modalRef.current || pointerIds.current.size > 0);
   }, [modal, revision]);
   useEffect(() => {
-    const clearPointers = () => {
-      pointerIds.current.clear();
-      historyGroup.current = undefined;
+    // Observe release outside the canvas too (mouse drags needn't have pointer capture).
+    const finish = () => {
       if (idleFrame.current !== null) {
         cancelAnimationFrame(idleFrame.current);
       }
-      idleFrame.current = requestAnimationFrame(() =>
-        callbacks.current.onInteraction?.(modalRef.current),
-      );
+      // React Flow may deliver the last sample in the subsequent mouseup handler.
+      idleFrame.current = requestAnimationFrame(() => {
+        idleFrame.current = null;
+        if (!pointerIds.current.size) {
+          historyGroup.current = undefined;
+          // The layout effects publish pending geometry before telling the host it is idle.
+          setRevision((v) => v + 1);
+        }
+      });
+    };
+    const release = (event: PointerEvent) => {
+      if (pointerIds.current.delete(event.pointerId)) {
+        finish();
+      }
+    };
+    const clearPointers = () => {
+      // Background tabs may suspend animation frames; don't strand an interrupted edit.
+      if (pointerIds.current.size || idleFrame.current !== null) {
+        pointerIds.current.clear();
+        if (idleFrame.current !== null) {
+          cancelAnimationFrame(idleFrame.current);
+        }
+        idleFrame.current = null;
+        historyGroup.current = undefined;
+        setRevision((v) => v + 1);
+      }
     };
     const visibility = () => {
       if (document.hidden) {
         clearPointers();
       }
     };
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+    window.addEventListener("lostpointercapture", release, true);
     window.addEventListener("blur", clearPointers);
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+      window.removeEventListener("lostpointercapture", release, true);
       window.removeEventListener("blur", clearPointers);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [modal]);
+  }, []);
   const edit = useCallback(
     (id: string) => {
       const node = flow.getNode(id);
@@ -359,7 +396,7 @@ function Playground(props: BoardEditorProps) {
         node.parentId = editing.parentId;
       }
       setNodes((current) =>
-        [...current.map((n) => ({ ...n, selected: false })), node].toSorted(
+        [...current.map(deselect), node].toSorted(
           (a, b) => Number(b.data.kind === "boundary") - Number(a.data.kind === "boundary"),
         ),
       );
@@ -367,17 +404,75 @@ function Playground(props: BoardEditorProps) {
     touch();
     setEditing(null);
   }
-  function connect(connection: Connection) {
-    if (locked) {
-      return;
-    }
-    if (edges.length >= 1000) {
-      setMessage("This playground is limited to 1,000 connections.");
-      return;
-    }
-    setEdges((current) => addEdge({ ...connection, ...edgeOptions, id: makeId() }, current));
-    touch();
-  }
+  // React Flow mirrors these props into its subscribed store. Changing a handler's
+  // identity on each position update wakes every node/edge subscriber again.
+  const changeNodes = useCallback(
+    (changes: Array<NodeChange<CanvasNode>>) => {
+      if (locked && changes.some((c) => c.type !== "dimensions" || c.resizing)) {
+        return;
+      }
+      setNodes((current) => applyNodeChanges(changes, current));
+      if (
+        changes.some(
+          (c) => c.type !== "select" && (c.type !== "dimensions" || c.resizing !== undefined),
+        )
+      ) {
+        if (
+          pointerIds.current.size &&
+          changes.every(
+            (c) => c.type === "position" || c.type === "dimensions" || c.type === "select",
+          )
+        ) {
+          pending.current ??= "geometry";
+        } else {
+          touch();
+        }
+      }
+    },
+    [locked, touch],
+  );
+  const changeEdges = useCallback(
+    (changes: Array<EdgeChange>) => {
+      if (locked) {
+        return;
+      }
+      setEdges((current) => applyEdgeChanges(changes, current));
+      if (changes.some((c) => c.type !== "select")) {
+        touch();
+      }
+    },
+    [locked, touch],
+  );
+  const openNode = useCallback<NodeMouseHandler<CanvasNode>>((_, node) => edit(node.id), [edit]);
+  const openEdge = useCallback<EdgeMouseHandler>(
+    (_, edge) => {
+      if (!locked) {
+        setEdgeEditing({ ...edge });
+      }
+    },
+    [locked],
+  );
+  const validConnection = useCallback<IsValidConnection>(
+    (connection) =>
+      connection.source !== connection.target &&
+      flow.getNode(connection.source)?.type === "component" &&
+      flow.getNode(connection.target)?.type === "component",
+    [flow],
+  );
+  const connect = useCallback(
+    (connection: Connection) => {
+      if (locked) {
+        return;
+      }
+      if (edges.length >= 1000) {
+        setMessage("This playground is limited to 1,000 connections.");
+        return;
+      }
+      setEdges((current) => addEdge({ ...connection, ...edgeOptions, id: makeId() }, current));
+      touch();
+    },
+    [locked, edges.length, touch],
+  );
   function duplicate() {
     if (locked) {
       return;
@@ -417,7 +512,7 @@ function Playground(props: BoardEditorProps) {
       setMessage("Not duplicated: the canvas would exceed the drawing point limit.");
       return;
     }
-    setNodes((current) => [...current.map((n) => ({ ...n, selected: false })), ...copies]);
+    setNodes((current) => [...current.map(deselect), ...copies]);
     setEdges((current) => [...current, ...copiedEdges]);
     touch();
   }
@@ -468,7 +563,7 @@ function Playground(props: BoardEditorProps) {
       const next = replacementScene(source, before);
       const diagram = toDiagram(next);
       base.current = next;
-      changed.current = false;
+      pending.current = null;
       history.clear();
       chooseTool("select");
       setNodes(diagram.nodes);
@@ -497,7 +592,7 @@ function Playground(props: BoardEditorProps) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const libraryContent = (
+  const libraryContent = picking && (
     <>
       <label className={styles["search"]}>
         <Search size={16} />
@@ -613,44 +708,6 @@ function Playground(props: BoardEditorProps) {
         pointerIds.current.add(e.pointerId);
         callbacks.current.onInteraction?.(true);
       }}
-      onPointerUpCapture={(e) => {
-        pointerIds.current.delete(e.pointerId);
-        if (idleFrame.current !== null) {
-          cancelAnimationFrame(idleFrame.current);
-        }
-        idleFrame.current = requestAnimationFrame(() => {
-          if (!pointerIds.current.size) {
-            historyGroup.current = undefined;
-          }
-          callbacks.current.onInteraction?.(modalRef.current || pointerIds.current.size > 0);
-        });
-      }}
-      onPointerCancelCapture={(e) => {
-        pointerIds.current.delete(e.pointerId);
-        if (idleFrame.current !== null) {
-          cancelAnimationFrame(idleFrame.current);
-        }
-        idleFrame.current = requestAnimationFrame(() => {
-          if (!pointerIds.current.size) {
-            historyGroup.current = undefined;
-          }
-          callbacks.current.onInteraction?.(modalRef.current || pointerIds.current.size > 0);
-        });
-      }}
-      onLostPointerCaptureCapture={(e) => {
-        if (!pointerIds.current.delete(e.pointerId)) {
-          return;
-        }
-        if (idleFrame.current !== null) {
-          cancelAnimationFrame(idleFrame.current);
-        }
-        idleFrame.current = requestAnimationFrame(() => {
-          if (!pointerIds.current.size) {
-            historyGroup.current = undefined;
-          }
-          callbacks.current.onInteraction?.(modalRef.current || pointerIds.current.size > 0);
-        });
-      }}
       onKeyDown={(e) => {
         if (e.key === "Escape" && (modal || tool !== "select")) {
           e.stopPropagation();
@@ -678,64 +735,28 @@ function Playground(props: BoardEditorProps) {
           data-testid="canvas"
         >
           <EditContext.Provider value={edit}>
-            <InkContext.Provider value={{ hidden: hiddenInk, start: () => {}, finish: () => {} }}>
+            <InkContext.Provider value={hiddenInk}>
               <ReactFlow<CanvasNode>
                 nodes={nodes}
                 edges={edges}
                 nodeTypes={nodeTypes}
-                onNodesChange={(changes) => {
-                  if (locked && changes.some((c) => c.type !== "dimensions" || c.resizing)) {
-                    return;
-                  }
-                  setNodes((current) => applyNodeChanges(changes, current));
-                  if (
-                    changes.some(
-                      (c) =>
-                        (c.type !== "select" && c.type !== "dimensions") ||
-                        (c.type === "dimensions" && c.resizing !== undefined),
-                    )
-                  ) {
-                    touch();
-                  }
-                }}
-                onEdgesChange={(changes) => {
-                  if (locked) {
-                    return;
-                  }
-                  setEdges((current) => applyEdgeChanges(changes, current));
-                  if (changes.some((c) => c.type !== "select")) {
-                    touch();
-                  }
-                }}
+                onNodesChange={changeNodes}
+                onEdgesChange={changeEdges}
                 onConnect={connect}
                 connectionMode={ConnectionMode.Loose}
-                isValidConnection={(connection) =>
-                  connection.source !== connection.target &&
-                  flow.getNode(connection.source)?.type === "component" &&
-                  flow.getNode(connection.target)?.type === "component"
-                }
-                onNodeDoubleClick={(_, node) => edit(node.id)}
-                onEdgeDoubleClick={(_, edge) => {
-                  if (!locked) {
-                    setEdgeEditing({ ...edge });
-                  }
-                }}
+                isValidConnection={validConnection}
+                onNodeDoubleClick={openNode}
+                onEdgeDoubleClick={openEdge}
+                onlyRenderVisibleElements={nodes.length + edges.length >= viewportCullingThreshold}
                 defaultEdgeOptions={edgeOptions}
                 fitView
-                fitViewOptions={{ padding: 0.18 }}
-                onMoveEnd={(_, next) => {
-                  if (changed.current) {
-                    setViewport(next);
-                  }
-                }}
+                fitViewOptions={fitOptions}
                 minZoom={0.15}
                 maxZoom={2}
                 noDragClassName={styles["no-drag"]}
                 noPanClassName={styles["no-pan"]}
                 noWheelClassName={styles["no-wheel"]}
-                deleteKeyCode={
-                  locked || modal || tool !== "select" ? null : ["Backspace", "Delete"]
-                }
+                deleteKeyCode={locked || modal || tool !== "select" ? null : deleteKeys}
                 nodesDraggable={!locked && !modal && tool === "select"}
                 nodesConnectable={!locked && !modal && tool === "select"}
                 elementsSelectable={!locked && !modal && tool === "select"}
@@ -754,7 +775,6 @@ function Playground(props: BoardEditorProps) {
                     nodes={nodes}
                     onCommit={commitInk}
                     onHidden={setHiddenInk}
-                    onViewport={setViewport}
                     onMessage={setMessage}
                   />
                 )}
@@ -770,11 +790,7 @@ function Playground(props: BoardEditorProps) {
                   </button>
                   <MiniMap<CanvasNode>
                     className={styles["minimap"]}
-                    nodeColor={(node) =>
-                      node.type === "primitive"
-                        ? node.data.drawing.stroke
-                        : node.data.color || "#cbd5e1"
-                    }
+                    nodeColor={minimapColor}
                     pannable
                     zoomable
                   />
@@ -858,8 +874,8 @@ function Playground(props: BoardEditorProps) {
                     <button
                       type="button"
                       onClick={() => {
-                        setNodes((current) => current.map((n) => ({ ...n, selected: false })));
-                        setEdges((current) => current.map((e) => ({ ...e, selected: false })));
+                        setNodes((current) => current.map(deselect));
+                        setEdges((current) => current.map(deselect));
                       }}
                       className={styles["icon-button"]}
                       aria-label="Clear selection"

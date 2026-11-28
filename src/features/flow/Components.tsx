@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { memo, useContext } from "react";
 import { Handle, NodeResizer, Position } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
 import { Box, Pencil } from "lucide-react";
@@ -18,7 +18,7 @@ function Picture({ data }: { data: ComponentData }) {
     <Icon name={data.icon} />
   ) : null;
 }
-export function ComponentContent({ data }: { data: ComponentData }) {
+export const ComponentContent = memo(function ComponentContent({ data }: { data: ComponentData }) {
   const showPicture = !!(data.image || data.icon);
   if (data.kind === "boundary") {
     return (
@@ -96,7 +96,7 @@ export function ComponentContent({ data }: { data: ComponentData }) {
       )}
     </>
   );
-}
+});
 export function ComponentView({ id, data, selected }: NodeProps<ComponentNode>) {
   const edit = useContext(EditContext);
   return (

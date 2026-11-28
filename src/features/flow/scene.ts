@@ -8,7 +8,12 @@ import { edgeOptions, makeId } from "./model";
 import type { Diagram } from "./model";
 import { isInk } from "./ink";
 
-export function validateScene(input: unknown): BoardScene {
+type ValidatedScene = Omit<BoardScene, "elements"> & { elements: Array<FlowElement> };
+const rasterMime = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+const handlePosition = z.enum(["top", "right", "bottom", "left"]);
+const edgeLabel = z.union([z.string(), z.number(), z.boolean()]);
+
+export function validateScene(input: unknown): ValidatedScene {
   const json = JSON.stringify(input);
   if (new TextEncoder().encode(json).length > MAX_BOARD_BYTES) {
     throw new Error("Board exceeds 12 MiB");
@@ -17,7 +22,7 @@ export function validateScene(input: unknown): BoardScene {
   if (scene.engine !== "react-flow") {
     throw new Error("Expected a React Flow board");
   }
-  scene.elements = validateFlowGraph(scene);
+  const elements = validateFlowGraph(scene);
   for (const [id, file] of Object.entries(scene.files)) {
     const match = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/]*={0,2})$/.exec(
       file.dataURL,
@@ -43,7 +48,7 @@ export function validateScene(input: unknown): BoardScene {
       throw new Error("Image bytes do not match raster MIME type");
     }
   }
-  return scene;
+  return { ...scene, elements };
 }
 export async function verifySceneImages(scene: BoardScene): Promise<void> {
   await Promise.all(
@@ -63,7 +68,7 @@ export async function verifySceneImages(scene: BoardScene): Promise<void> {
 }
 export function toDiagram(input: BoardScene): Diagram {
   const scene = validateScene(input),
-    elements = validateFlowGraph(scene).filter((e) => !e.isDeleted);
+    elements = scene.elements.filter((e) => !e.isDeleted);
   return {
     nodes: elements
       .filter((e) => e.type !== "connection")
@@ -160,9 +165,7 @@ export function fromDiagram(diagram: Diagram, base: BoardScene): BoardScene {
         if (!files[imageId]) {
           files[imageId] = {
             id: imageId,
-            mimeType: z
-              .enum(["image/png", "image/jpeg", "image/gif", "image/webp"])
-              .parse(image.slice(5, image.indexOf(";"))),
+            mimeType: rasterMime.parse(image.slice(5, image.indexOf(";"))),
             dataURL: image,
             created: Date.now(),
           };
@@ -196,9 +199,9 @@ export function fromDiagram(diagram: Diagram, base: BoardScene): BoardScene {
         version: 1,
         source: e.source,
         target: e.target,
-        sourceHandle: z.enum(["top", "right", "bottom", "left"]).parse(e.sourceHandle || "right"),
-        targetHandle: z.enum(["top", "right", "bottom", "left"]).parse(e.targetHandle || "left"),
-        label: String(z.union([z.string(), z.number(), z.boolean()]).parse(e.label ?? "")),
+        sourceHandle: handlePosition.parse(e.sourceHandle || "right"),
+        targetHandle: handlePosition.parse(e.targetHandle || "left"),
+        label: String(edgeLabel.parse(e.label ?? "")),
         color: String(e.style?.stroke || edgeOptions.style.stroke),
       });
     }
@@ -292,7 +295,7 @@ function requiredIdentity(ids: Map<string, string>, id: string): string {
 }
 /** Replacement gets fresh identities; old records remain tombstones in the controller's history. */
 export function replacementScene(imported: BoardScene, base: BoardScene): BoardScene {
-  const elements = validateFlowGraph(validateScene(imported));
+  const { elements } = validateScene(imported);
   const ids = new Map(elements.map((e) => [e.id, makeId()]));
   // Recovery checkpoints own their assets. Tombstones need no image bytes, and
   // repeated clear/import must not exhaust the board's raster asset allowance.
