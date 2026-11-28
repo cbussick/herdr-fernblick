@@ -267,8 +267,14 @@ Old whiteboard query-string links continue to work. Manually copied session file
 with the same Pi ID are reported as ambiguous rather than opening an arbitrary copy.
 
 Open **Past sessions** in the sidebar to search saved Pi conversations by title, first
-message, or project path. Only closed conversations are shown, ordered by most
-recently modified; find open conversations in **Agents** or **Workspaces**. Click a
+message, or project path. Only closed conversations are shown. The card date and
+newest-first order use the latest dated user message or assistant reply with text,
+not the file's modification time. Fernblick prefers the message timestamp and uses
+the enclosing message entry's timestamp if needed. System messages, tool-only activity,
+and extension metadata don't count. Without a dated conversation, Fernblick uses the
+session creation timestamp, or the Unix epoch (`1970-01-01T00:00:00Z`) as a fixed
+placeholder for undated legacy sessions. Equal timestamps are ordered by saved-session ID.
+Find open conversations in **Agents** or **Workspaces**. Click a
 session's **Resume** button, choose a workspace in the dialog, then confirm **Resume**
 to start Pi in a new tab in the original project directory,
 with the original session and conversation context. **Create new workspace** is
@@ -331,8 +337,9 @@ opening Past sessions never waits for a transcript scan. Cards appear progressiv
 the first scan. A private, disposable metadata cache under
 `~/.cache/fernblick/session-index` preserves names and previews across backend restarts.
 Unchanged files reuse indexed metadata; changed files are scanned for the first user
-prompt and latest explicit session name without parsing unrelated conversation records
-or collecting asset references. Full asset-reference scans remain separate safety checks
+prompt, latest explicit session name and conversational activity without parsing
+unrelated records or collecting asset references. Older mtime-based indexes are rebuilt
+once in the background. Full asset-reference scans remain separate safety checks
 for deletion. Cache-storage failures fall back to in-memory indexing. The live transcript
 still comes from Pi's live bridge. The backend discovers local sessions under
 `~/.pi/agent/sessions` (or `PI_CODING_AGENT_DIR/sessions`). Set

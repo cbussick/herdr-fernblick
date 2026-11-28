@@ -13,8 +13,10 @@ const metadataSchema = savedChatSchema.omit({ activePaneId: true }).extend({
   sessionId: z.string(),
   fileIdentity: z.string(),
 });
+// Version 1 stored file mtime; rebuild it even for files whose stamp hasn't changed.
+const indexVersion = 2;
 const indexSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(indexVersion),
   root: z.string(),
   entries: z.array(z.object({ stamp: z.string(), chat: metadataSchema })),
 });
@@ -167,7 +169,7 @@ export class SessionIndex {
       await writeFile(
         temporary,
         JSON.stringify({
-          version: 1,
+          version: indexVersion,
           root: this.catalog.root,
           entries: [...this.cache.values()].map(({ stamp, chat }) => ({
             stamp,

@@ -229,6 +229,31 @@ it("keeps cached cards visible without a loading placeholder during background r
   expect(renderer.root.findAllByProps({ role: "status" })).toHaveLength(0);
 });
 
+it("renders the server's activity dates in the supplied newest-first order", async () => {
+  const dated = [
+    { ...chats[0], updatedAt: "2025-11-28T12:00:00.000Z" },
+    { ...chats[1], updatedAt: "2025-11-10T12:00:00.000Z", activePaneId: null },
+  ];
+  vi.mocked(getSavedChats).mockResolvedValue({ chats: dated });
+  await act(async () => {
+    renderer = create(view());
+  });
+  await settle();
+  const cards = rows();
+  expect(cards).toHaveLength(dated.length);
+  for (const [index, chat] of dated.entries()) {
+    const time = cards[index].findByType("time");
+    expect(time.props.dateTime).toBe(chat.updatedAt);
+    expect(time.children).toEqual([
+      new Date(chat.updatedAt).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+    ]);
+  }
+});
+
 it("lists only closed chats and filters by project, title and preview", async () => {
   await act(async () => {
     renderer = create(view());

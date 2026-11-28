@@ -68,24 +68,28 @@ it.each([
   expect(await catalog.readActiveId(path)).toBeNull();
 });
 
-it("discovers flat and grouped sessions, uses latest names and sorts by modification time", async () => {
+it("discovers flat and grouped sessions, uses latest names and sorts by conversation time", async () => {
   await mkdir(join(root, "project"));
   await save(join(root, "project", "old.jsonl"), [
-    header,
+    { ...header, timestamp: "2025-10-30T12:00:00.000Z" },
     user("Initial question"),
     { type: "session_info", name: "Old title" },
     { type: "session_info", name: "Named chat" },
   ]);
-  await utimes(join(root, "project", "old.jsonl"), 1, 1);
+  await utimes(join(root, "project", "old.jsonl"), 2, 2);
   await save(join(root, "new.jsonl"), [
-    header,
+    { ...header, timestamp: "2025-11-10T12:00:00.000Z" },
     user([
       { type: "image", data: "private" },
       { type: "text", text: "A new\nquestion" },
     ]),
   ]);
+  await utimes(join(root, "new.jsonl"), 1, 1);
   const chats = await catalog.list();
-  expect(chats.map((chat) => chat.title)).toEqual(["A new question", "Named chat"]);
+  expect(chats.map((chat) => [chat.title, chat.updatedAt])).toEqual([
+    ["A new question", "2025-11-10T12:00:00.000Z"],
+    ["Named chat", "2025-10-30T12:00:00.000Z"],
+  ]);
   expect(chats[0]).toMatchObject({
     cwd: "/project",
     preview: "A new question",
@@ -93,6 +97,30 @@ it("discovers flat and grouped sessions, uses latest names and sorts by modifica
   });
   expect(JSON.stringify(chats)).not.toContain("private");
   expect(await catalog.get(chats[0].id)).toEqual(chats[0]);
+});
+
+it("uses creation time or a fixed epoch when no conversational timestamp is usable", async () => {
+  const created = "2025-10-30T10:00:00.000Z";
+  const invalidMessages = [
+    user("Undated"),
+    { ...user("Invalid time"), timestamp: "2025-02-30T00:00:00Z" },
+    { type: "message", message: { role: "user", timestamp: 9e15, content: "Out of range" } },
+    { type: "message", message: { role: "user", timestamp: Date.parse(created) + 1 } },
+  ];
+  await save(join(root, "created.jsonl"), [{ ...header, timestamp: created }, ...invalidMessages]);
+  for (const [name, timestamp] of [
+    ["legacy", undefined],
+    ["broken", "not a date"],
+  ]) {
+    await save(join(root, `${name}.jsonl`), [{ ...header, timestamp }, ...invalidMessages]);
+  }
+  const [known, ...legacy] = await catalog.list();
+  expect(known.updatedAt).toBe(created);
+  expect(legacy).toHaveLength(2);
+  expect(legacy.map((chat) => chat.updatedAt)).toEqual(Array(2).fill("1970-01-01T00:00:00.000Z"));
+  expect(legacy.map((chat) => chat.id)).toEqual(legacy.map((chat) => chat.id).sort());
+  await utimes(legacy[1].path, new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+  expect(await catalog.list()).toEqual([known, ...legacy]);
 });
 
 it("ignores malformed nested text and upload references while retaining valid entries", async () => {

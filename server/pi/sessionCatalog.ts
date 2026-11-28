@@ -21,6 +21,24 @@ import { uploadIdSchema } from "../../packages/pi-live-chat/protocol.js";
 const receiptSchema = deleteChatResponseSchema.omit({ ok: true });
 const uploadReferenceSchema = z.object({ id: uploadIdSchema });
 const textBlockSchema = z.object({ type: z.literal("text"), text: z.string() });
+const isoTimestampSchema = z.iso.datetime({ offset: true });
+const minTimestamp = Date.parse("0000-01-01T00:00:00.000Z");
+const maxTimestamp = Date.parse("9999-12-31T23:59:59.999Z");
+const undatedSessionTimestamp = 0; // Fixed epoch: never make an undated session look newly active.
+
+function parseTimestamp(value: unknown): number | undefined {
+  const timestamp =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && isoTimestampSchema.safeParse(value).success
+        ? Date.parse(value)
+        : Number.NaN;
+  // Keep the canonical ISO output sortable and compatible with the SavedChat schema.
+  return Number.isInteger(timestamp) && timestamp >= minTimestamp && timestamp <= maxTimestamp
+    ? timestamp
+    : undefined;
+}
+
 function isMissing(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
@@ -28,14 +46,32 @@ const headerSchema = z.object({
   type: z.literal("session"),
   id: z.string().min(1),
   cwd: z.string().refine(isAbsolute),
+  timestamp: z.unknown().optional(),
 });
 const entrySchema = z.object({
   type: z.string(),
   name: z.string().optional(),
   customType: z.string().optional(),
   data: z.unknown().optional(),
-  message: z.object({ role: z.string(), content: z.unknown() }).optional(),
+  timestamp: z.unknown().optional(),
+  message: z
+    .object({ role: z.string(), content: z.unknown(), timestamp: z.unknown().optional() })
+    .optional(),
 });
+
+function isConversationalContent(role: string, content: unknown): boolean {
+  if (role === "user") {
+    return typeof content === "string" || Array.isArray(content);
+  }
+  // An assistant entry can consist entirely of tool calls or internal thinking.
+  return typeof content === "string"
+    ? content.trim().length > 0
+    : Array.isArray(content) &&
+        content.some((block: unknown) => {
+          const parsed = textBlockSchema.safeParse(block);
+          return parsed.success && parsed.data.text.trim().length > 0;
+        });
+}
 
 export class SavedChatError extends Error {
   constructor(
@@ -336,6 +372,7 @@ export class SessionCatalog {
       let first = true;
       let title = "";
       let preview = "";
+      let latestActivity: number | undefined;
       const uploadIds = new Set<string>();
       const boardIds = new Set<string>();
       let referenceTail = "";
@@ -343,13 +380,16 @@ export class SessionCatalog {
       let line = "";
       let oversized = false;
       const consume = (value: string) => {
-        // Parse only potential names after finding the first prompt. JSON validation below
-        // distinguishes real records from quoted text, regardless of property order.
+        // Only parse potential names or conversational messages in the lightweight scan.
+        // JSON validation below checks their actual type and role regardless of property order.
         if (
           metadataOnly &&
           !first &&
           !value.includes('"session_info"') &&
-          (preview || !value.includes('"user"'))
+          !(
+            value.includes('"message"') &&
+            (value.includes('"user"') || value.includes('"assistant"'))
+          )
         ) {
           return;
         }
@@ -379,6 +419,21 @@ export class SessionCatalog {
         }
         if (entry?.type === "session_info" && entry.name !== undefined) {
           title = entry.name.slice(0, 160);
+        }
+        if (
+          entry?.type === "message" &&
+          (entry.message?.role === "user" || entry.message?.role === "assistant")
+        ) {
+          // Prefer when the message happened over when Pi wrote the enclosing entry.
+          const timestamp =
+            parseTimestamp(entry.message.timestamp) ?? parseTimestamp(entry.timestamp);
+          if (
+            timestamp !== undefined &&
+            (latestActivity === undefined || timestamp > latestActivity) &&
+            isConversationalContent(entry.message.role, entry.message.content)
+          ) {
+            latestActivity = timestamp;
+          }
         }
         if (!preview && entry?.type === "message" && entry.message?.role === "user") {
           const content = entry.message.content;
@@ -463,7 +518,9 @@ export class SessionCatalog {
         title: title.replaceAll(/\s+/g, " ").trim() || preview || "Untitled session",
         preview,
         cwd: header.cwd,
-        updatedAt: stats.mtime.toISOString(),
+        updatedAt: new Date(
+          latestActivity ?? parseTimestamp(header.timestamp) ?? undatedSessionTimestamp,
+        ).toISOString(),
       };
       cache.set(path, { stamp, chat });
       return chat;

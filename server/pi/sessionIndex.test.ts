@@ -1,11 +1,14 @@
 import {
   appendFile,
+  copyFile,
   mkdir,
   mkdtemp,
   open,
   readFile,
   rm,
+  stat,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,8 +24,12 @@ const indexes: Array<SessionIndex> = [];
 const header = { type: "session", id: "session", cwd: "/project" };
 const user = { type: "message", message: { role: "user", content: "First prompt" } };
 const named = (name: string) => JSON.stringify({ type: "session_info", name }) + "\n";
-const save = (path: string) =>
-  writeFile(path, [header, user].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+const datedMessage = (role: string, content: unknown, timestamp: string) => ({
+  type: "message",
+  message: { role, content, timestamp: Date.parse(timestamp) },
+});
+const save = (path: string, entries: Array<unknown> = [user]) =>
+  writeFile(path, [header, ...entries].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 function index() {
   const value = new SessionIndex(new SessionCatalog(sessions), directory);
   indexes.push(value);
@@ -79,6 +86,89 @@ it("returns immediately while the initial scan is blocked, then publishes cards 
     indexing: false,
     chats: [expect.anything(), expect.anything()],
   });
+});
+
+it("orders by conversational activity despite copies, touches, and trailing metadata", async () => {
+  const oct30 = "2025-10-30T12:00:00.000Z";
+  const nov10 = "2025-11-10T12:00:00.000Z";
+  const nov28 = "2025-11-28T12:00:00.000Z";
+  const actual = join(sessions, "actual.jsonl");
+  await save(actual, [
+    datedMessage("user", "Actual Nov 28 activity", nov10),
+    {
+      ...datedMessage("assistant", [{ type: "text", text: "New answer" }], nov28),
+      timestamp: "2025-11-29T12:00:00Z",
+    },
+    datedMessage("user", "Older branch entry recorded later", oct30),
+  ]);
+  const older = join(sessions, "older.jsonl");
+  const nested = datedMessage("user", "Nested", nov28);
+  await save(older, [
+    datedMessage("user", "Nov 10 conversation", oct30),
+    { ...user, timestamp: "2025-11-10T13:00:00+01:00" },
+    datedMessage(
+      "assistant",
+      [{ type: "toolCall", name: "read", arguments: { path: "synthetic" } }],
+      nov28,
+    ),
+    ...["toolResult", "system", "custom"].map((role) =>
+      datedMessage(role, "Not conversational", nov28),
+    ),
+    { type: "custom", customType: "plannotator", timestamp: nov28, data: nested },
+    { type: "custom_message", timestamp: nov28, message: nested.message },
+  ]);
+  const original = join(root, "original.jsonl");
+  await save(original, [datedMessage("user", "Oct 30 conversation", oct30)]);
+  const copied = join(sessions, "copy.jsonl");
+  await copyFile(original, copied);
+  await utimes(actual, new Date(nov10), new Date(nov10));
+  await utimes(older, new Date(nov28), new Date(nov28));
+
+  const value = index();
+  await value.start();
+  await value.refresh();
+  const expected = [
+    ["Actual Nov 28 activity", nov28],
+    ["Nov 10 conversation", nov10],
+    ["Oct 30 conversation", oct30],
+  ];
+  const cards = () => value.snapshot().chats.map((chat) => [chat.title, chat.updatedAt]);
+  expect(cards()).toEqual(expected);
+  await appendFile(
+    copied,
+    JSON.stringify({ type: "custom", customType: "plannotator", timestamp: nov28 }) + "\n",
+  );
+  await utimes(copied, new Date(nov28), new Date(nov28));
+  await value.refresh();
+  expect(cards()).toEqual(expected);
+});
+
+it("discards a version 1 index even when the old mtime-based entry has a matching file stamp", async () => {
+  const path = join(sessions, "saved.jsonl");
+  const activity = "2025-11-10T12:00:00.000Z";
+  const mtime = new Date("2025-11-28T12:00:00.000Z");
+  await save(path, [{ ...user, timestamp: activity }]);
+  await utimes(path, mtime, mtime);
+  const stats = await stat(path);
+  const stamp = `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`;
+  const [chat] = await new SessionCatalog(sessions).list();
+  await mkdir(directory, { mode: 0o700 });
+  const value = index();
+  await writeFile(
+    value.path,
+    JSON.stringify({
+      version: 1,
+      root: sessions,
+      entries: [{ stamp, chat: { ...chat, updatedAt: mtime.toISOString() } }],
+    }),
+    { mode: 0o600 },
+  );
+
+  await value.start();
+  expect(value.snapshot().chats).toEqual([]);
+  await value.refresh();
+  expect(value.snapshot().chats).toMatchObject([{ id: chat.id, updatedAt: activity }]);
+  expect(JSON.parse(await readFile(value.path, "utf8"))).toMatchObject({ version: 2 });
 });
 
 it("persists metadata, loads it before scanning after restart, and skips unchanged transcripts", async () => {
