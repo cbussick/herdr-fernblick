@@ -4,7 +4,7 @@ Each Pi conversation owns an ordered set of up to 32 whiteboards. Its original b
 
 ## Board selection
 
-The tab strip changes the canvas, not the chat. **+** opens a new board; the pencil (or double-clicking the selected tab) renames it. Tabs support arrow keys, Home and End. Switching flushes edits first and does not revoke Pi's access. Each extra board has its own draft, controller and revision. The selected board's event stream carries directory updates, including agent-created tabs; these never switch the user's view.
+The tab strip changes the canvas, not the chat. **+** opens a new board; the selected tab’s chevron opens its **Rename** menu. Double-clicking the selected tab name also starts renaming. Tabs support arrow keys, Home and End. Switching flushes edits first and does not revoke Pi's access. Each extra board has its own draft, controller and revision. The selected board's event stream carries directory updates, including agent-created tabs; these never switch the user's view.
 
 A panel prompt grants the specific board ID captured at Send. For an explicit name, Pi lists titles and IDs with `board_list`, then passes a stable `boardId` to `board_read` or `board_apply`. `board_create` returns the new ID and a viewing link. A terminal request has no implicit target when several boards exist. The backend checks membership in the validated conversation and keeps read observations board-specific. Revocation still ends the scope, including access to siblings. Upgrade the backend and reload Pi for the new tools.
 
