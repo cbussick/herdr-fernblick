@@ -89,6 +89,17 @@ async function draw() {
   await page.mouse.up();
 }
 describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () => {
+  it("uses the arrow cursor for Select and the grab cursor for Pan", async () => {
+    await loadEditor();
+    const pane = page.getByTestId("canvas").locator(".react-flow__pane");
+    const cursor = () => pane.evaluate((element) => getComputedStyle(element).cursor);
+    expect(await cursor()).toBe("default");
+    await page.getByRole("button", { name: "Pan", exact: true }).click();
+    expect(await cursor()).toBe("grab");
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    expect(await cursor()).toBe("default");
+  });
+
   it("shows pen settings only for Draw and preserves them across tool changes", async () => {
     await loadEditor();
     const settings = page.getByRole("group", { name: "Freehand pen settings" });
@@ -253,6 +264,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(first));
     const node = page.getByTestId("component-movable");
     await node.waitFor();
+    expect(await node.evaluate((element) => getComputedStyle(element).cursor)).toBe("default");
     const box = await node.boundingBox();
     if (!box) {
       throw new Error("Missing component");

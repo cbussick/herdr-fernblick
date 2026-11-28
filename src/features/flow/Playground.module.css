@@ -276,6 +276,13 @@
   --xy-background-color-default: #f8fafc;
 }
 
+.canvas[data-tool="select"] :global(.react-flow__pane:not(.dragging)),
+.canvas[data-tool="select"] :global(.react-flow__node:not(.dragging)),
+.canvas[data-tool="select"] :global(.react-flow__edge),
+.canvas[data-tool="select"] :global(.react-flow__nodesselection-rect) {
+  cursor: default;
+}
+
 .canvas :global(.react-flow__node-component) {
   border: 0;
   border-radius: 22px;
