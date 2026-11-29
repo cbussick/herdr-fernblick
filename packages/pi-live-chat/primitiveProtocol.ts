@@ -4,7 +4,10 @@ import { z } from "zod";
 export const primitiveKinds = ["line", "rectangle", "ellipse", "path", "text"] as const;
 const unit = z.number().finite().min(0).max(100);
 const point = z.tuple([unit, unit]);
+const textDimension = z.number().finite().min(1).max(100_000);
 const color = z.string().regex(/^#[a-fA-F0-9]{6}$/);
+export const maxTextLength = 2000;
+export const maxTextLines = 20;
 export const primitivePropsSchema = z
   .object({
     stroke: color,
@@ -27,8 +30,11 @@ export const primitivePropsSchema = z
       .refine((commands) => commands[0]?.[0] === "M", "Path must start with M"),
     text: z
       .string()
-      .max(2000)
-      .refine((s) => s.split("\n").length <= 20, "Maximum 20 text lines"),
+      .max(maxTextLength)
+      .refine((s) => s.split("\n").length <= maxTextLines, "Maximum 20 text lines"),
+    // Natural text extent, used as a proportional viewBox when resizing canvas labels.
+    // Omitted for the original normalized SVG text primitives.
+    textBox: z.tuple([textDimension, textDimension]).optional(),
     fontSize: z.number().finite().min(1).max(96),
   })
   .strict();

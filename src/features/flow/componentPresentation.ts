@@ -14,15 +14,19 @@ import {
   Lock,
   Mail,
   MessageSquare,
+  PanelTop,
   Server,
+  SquareDashed,
   Settings,
   Table,
+  Type,
   User,
   Users,
   Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { ComponentData } from "./model";
+import type { ComponentData, Kind } from "./model";
+import { flowCatalog } from "../../../packages/pi-live-chat/flowProtocol";
 
 type AccentStyle = CSSProperties & { "--accent": string };
 export const icons = {
@@ -46,6 +50,25 @@ export const icons = {
   file: { label: "Document", component: FileText },
   image: { label: "Image", component: Image },
 } satisfies Record<string, { label: string; component: LucideIcon }>;
+
+// Picker glyphs describe the element type, not a particular node's content.
+const pickerIcons = {
+  boundary: SquareDashed,
+  card: PanelTop,
+  icon: Image,
+  detail: List,
+  table: Table,
+  comment: MessageSquare,
+} satisfies Record<Kind, LucideIcon>;
+export const pickerItems = [
+  ...flowCatalog.map(({ id, name, description }) => ({
+    id,
+    name,
+    description,
+    Glyph: pickerIcons[id],
+  })),
+  { id: "text" as const, name: "Text", description: "A plain text label or heading.", Glyph: Type },
+];
 
 export const EditContext = createContext<(id: string) => void>(() => {});
 export function componentStyle(data: ComponentData): AccentStyle {

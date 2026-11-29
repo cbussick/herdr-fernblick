@@ -266,6 +266,43 @@
   -webkit-touch-callout: none;
 }
 
+.inline-text {
+  position: absolute;
+  z-index: 4;
+  transform-origin: top left;
+  line-height: 1.2;
+  pointer-events: auto;
+}
+
+.inline-text > span {
+  display: block;
+  white-space: pre;
+  visibility: hidden;
+}
+
+.inline-text textarea {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: calc(100% + 2px);
+  min-width: 7em;
+  max-width: min(32em, 66vw);
+  height: calc(100% + 2px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+  user-select: text;
+}
+
+.inline-text small {
+  position: absolute;
+  top: calc(100% + 6px);
+  white-space: nowrap;
+}
+
 .canvas :global(.react-flow) {
   --xy-edge-stroke-default: #000;
   --xy-edge-stroke-selected-default: #426bc0;

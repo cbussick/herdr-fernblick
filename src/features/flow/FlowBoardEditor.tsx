@@ -15,7 +15,15 @@ import "@xyflow/react/dist/style.css";
 import "@fontsource/nunito/400.css";
 import "@fontsource/nunito/600.css";
 import "@fontsource/nunito/700.css";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   addEdge,
   applyEdgeChanges,
@@ -39,11 +47,13 @@ import type {
 } from "@xyflow/react";
 import { Copy, Download, Pencil, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { ComponentView, Icon } from "./Components";
-import { EditContext } from "./componentPresentation";
+import { EditContext, pickerItems } from "./componentPresentation";
 import { BoardMiniMap } from "./BoardMiniMap";
 import { useHandleProximity } from "./useHandleProximity";
 import { usePanCamera } from "./PanCamera";
 import { PrimitiveView } from "./Primitives";
+import { InlineTextEditor } from "./InlineTextEditor";
+import { defaultPrimitiveProps } from "../../../packages/pi-live-chat/primitiveProtocol";
 import { ColorPicker, ComponentEditor, Modal } from "./Editor";
 import { DrawingTools, InkSurface, InkView } from "./Drawing";
 import { InkContext } from "./inkContext";
@@ -51,8 +61,8 @@ import type { Tool } from "./Drawing";
 import { applyInkCommand, isInk, maxBoardPoints } from "./ink";
 import type { InkNode } from "./ink";
 import { useBoardHistory } from "./history";
-import { catalogEntry, defaults, edgeOptions, kinds, makeId, makeNode } from "./model";
-import type { ComponentData, ComponentNode, CanvasNode, Kind } from "./model";
+import { defaults, edgeOptions, makeId, makeNode } from "./model";
+import type { ComponentData, ComponentNode, CanvasNode, PrimitiveNode, Kind } from "./model";
 import styles from "./Playground.module.css";
 
 const fitOptions = { padding: 0.18 };
@@ -87,6 +97,14 @@ function Playground(props: BoardEditorProps) {
   const [picking, setPicking] = useState(false);
   const pickerTrigger = useRef<HTMLElement | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [textDraft, setTextDraft] = useState<PrimitiveNode | null>(null);
+  const visibleNodes = useMemo(
+    () =>
+      textDraft
+        ? nodes.map((node) => (node.id === textDraft.id ? { ...node, hidden: true } : node))
+        : nodes,
+    [nodes, textDraft],
+  );
   const [edgeEditing, setEdgeEditing] = useState<Edge | null>(null);
   const [resetting, setResetting] = useState(false);
   const [tool, setTool] = useState<Tool>("select");
@@ -167,6 +185,7 @@ function Playground(props: BoardEditorProps) {
       setNodes(next.nodes);
       setEdges(next.edges);
       setHiddenInk(new Set());
+      setTextDraft(null);
       setPicking(false);
       setEditing(null);
       setEdgeEditing(null);
@@ -179,6 +198,7 @@ function Playground(props: BoardEditorProps) {
   if (renderedLocked !== locked) {
     setRenderedLocked(locked);
     if (locked) {
+      setTextDraft(null);
       setPicking(false);
       setTool("select");
       setNodes((current) => current.map(deselect));
@@ -188,7 +208,7 @@ function Playground(props: BoardEditorProps) {
       setPendingImport(null);
     }
   }
-  const modal = !!(picking || editing || edgeEditing || resetting || pendingImport);
+  const modal = !!(picking || editing || textDraft || edgeEditing || resetting || pendingImport);
   const canConnect = !locked && !modal && tool === "select";
   const connectionRadius = useHandleProximity(canvas, canConnect);
   const modalRef = useRef(modal);
@@ -348,13 +368,18 @@ function Playground(props: BoardEditorProps) {
   const edit = useCallback(
     (id: string) => {
       const node = flow.getNode(id);
-      if (!locked && node?.type === "component") {
+      if (locked) {
+        return;
+      }
+      if (node?.type === "component") {
         setEditing({ id, data: node.data });
+      } else if (node?.type === "primitive" && node.data.shape === "text") {
+        setTextDraft(node);
       }
     },
     [flow, locked],
   );
-  function add(kind: Kind) {
+  function add(kind: Kind | "text") {
     if (locked) {
       return;
     }
@@ -369,16 +394,45 @@ function Playground(props: BoardEditorProps) {
     }
     const rect = element.getBoundingClientRect();
     const center = flow.screenToFlowPosition({
-      x: rect.left + rect.width / 2 - 140,
-      y: rect.top + rect.height / 2 - 80,
+      x: rect.left + Math.max(12, rect.width / 2 - 140),
+      y: rect.top + Math.max(12, rect.height / 2 - (kind === "text" ? 10 : 80)),
     });
-    const parent = kind !== "boundary" && one?.data.kind === "boundary" ? one : undefined;
     setTool("select");
+    if (kind === "text") {
+      pickerTrigger.current = null;
+      setTextDraft({
+        id: makeId(),
+        type: "primitive",
+        position: center,
+        connectable: false,
+        data: {
+          kind: "primitive",
+          shape: "text",
+          drawing: { ...defaultPrimitiveProps(), textBox: [1, 1] },
+        },
+      });
+      return;
+    }
+    const parent = kind !== "boundary" && one?.data.kind === "boundary" ? one : undefined;
     setEditing({
       data: defaults(kind),
       position: parent ? { x: 45, y: 80 } : center,
       parentId: parent?.id,
     });
+  }
+  function finishText(result: PrimitiveNode | null) {
+    setTextDraft(null);
+    if (!result || locked) {
+      return;
+    }
+    const node = { ...result, selected: true };
+    setNodes((current) =>
+      current.some((n) => n.id === node.id)
+        ? current.map((n) => (n.id === node.id ? node : deselect(n)))
+        : [...current.map(deselect), node],
+    );
+    setEdges((current) => current.map(deselect));
+    touch();
   }
   function save(data: ComponentData) {
     if (locked || !editing) {
@@ -605,27 +659,25 @@ function Playground(props: BoardEditorProps) {
         />
       </label>
       <div className={styles["library-items"]}>
-        {kinds
-          .filter((kind) =>
-            `${catalogEntry(kind).name} ${catalogEntry(kind).description}`
-              .toLowerCase()
-              .includes(query.toLowerCase()),
+        {pickerItems
+          .filter(({ name, description }) =>
+            `${name} ${description}`.toLowerCase().includes(query.toLowerCase()),
           )
-          .map((kind) => (
+          .map(({ id, name, description, Glyph }) => (
             <button
               type="button"
-              key={kind}
+              key={id}
               className={styles["library-item"]}
               disabled={locked}
-              onClick={() => add(kind)}
-              aria-label={`Add ${catalogEntry(kind).name}`}
+              onClick={() => add(id)}
+              aria-label={`Add ${name}`}
             >
               <span className={styles["library-icon"]}>
-                <Icon name={catalogEntry(kind).icon} size={21} />
+                <Glyph size={21} strokeWidth={1.7} aria-hidden="true" />
               </span>
               <span>
-                <strong>{catalogEntry(kind).name}</strong>
-                <small>{catalogEntry(kind).description}</small>
+                <strong>{name}</strong>
+                <small>{description}</small>
               </span>
             </button>
           ))}
@@ -738,7 +790,7 @@ function Playground(props: BoardEditorProps) {
           <EditContext.Provider value={edit}>
             <InkContext.Provider value={hiddenInk}>
               <ReactFlow<CanvasNode>
-                nodes={nodes}
+                nodes={visibleNodes}
                 edges={edges}
                 nodeTypes={nodeTypes}
                 onNodesChange={changeNodes}
@@ -770,6 +822,9 @@ function Playground(props: BoardEditorProps) {
                 proOptions={{ hideAttribution: false }}
               >
                 {panCamera.backdrop}
+                {textDraft && (
+                  <InlineTextEditor key={textDraft.id} node={textDraft} onFinish={finishText} />
+                )}
                 {!locked && !modal && (tool === "draw" || tool === "erase") && (
                   <InkSurface
                     key={generation}
@@ -814,11 +869,13 @@ function Playground(props: BoardEditorProps) {
                 }}
               />
               {!locked &&
+                !textDraft &&
                 tool === "select" &&
                 (selected.length > 0 || selectedEdges.length > 0) && (
                   <div className={styles["selection-bar"]} aria-label="Selection actions">
                     <span>{selected.length + selectedEdges.length} selected</span>
-                    {one?.type === "component" && (
+                    {(one?.type === "component" ||
+                      (one?.type === "primitive" && one.data.shape === "text")) && (
                       <button
                         type="button"
                         onClick={() => edit(one.id)}
@@ -883,7 +940,7 @@ function Playground(props: BoardEditorProps) {
                     </button>
                   </div>
                 )}
-              {nodes.length === 0 && (
+              {nodes.length === 0 && !textDraft && (
                 <div className={styles["empty"]}>
                   <Icon name="layout" size={34} />
                   <h2>Your canvas is ready</h2>

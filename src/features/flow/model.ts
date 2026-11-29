@@ -14,14 +14,14 @@ import type {
   PrimitiveKind,
   PrimitiveProps,
 } from "../../../packages/pi-live-chat/primitiveProtocol";
-export const kinds = flowKinds;
+const kinds = flowKinds;
 export type Kind = FlowKind;
 export function catalogEntry(kind: Kind) {
   const item = flowCatalog.find((entry) => entry.id === kind);
   if (!item) {
     throw new Error(`Missing flow catalog entry: ${kind}`);
   }
-  return { ...item, icon: defaultFlowProps(kind).icon };
+  return item;
 }
 export const colors = ["#f28b3c", "#e2bd35", "#429beb", "#43b879", "#eb6666", "#9170e8", "#596579"];
 // Image data is transient UI state only. scene.ts moves it to the asset map at the boundary.

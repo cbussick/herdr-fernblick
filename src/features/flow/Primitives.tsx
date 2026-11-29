@@ -16,11 +16,12 @@ export const PrimitiveSvg = memo(function PrimitiveSvg({
   shape: PrimitiveKind;
   drawing: PrimitiveProps;
 }) {
+  const textBox = shape === "text" ? drawing.textBox : undefined;
   return (
     <svg
       className={styles.svg}
-      viewBox="-8 -8 116 116"
-      preserveAspectRatio="none"
+      viewBox={textBox ? `0 0 ${textBox[0]} ${textBox[1]}` : "-8 -8 116 116"}
+      preserveAspectRatio={textBox ? "xMinYMin meet" : "none"}
       role="img"
       aria-label={shape === "text" ? drawing.text : `${shape} drawing`}
     >
@@ -48,13 +49,14 @@ export const PrimitiveSvg = memo(function PrimitiveSvg({
           <text
             x={0}
             y={drawing.fontSize}
+            xmlSpace="preserve"
             stroke="none"
             fill={drawing.fill === "none" ? drawing.stroke : drawing.fill}
             fontSize={drawing.fontSize}
             fontFamily="Nunito, sans-serif"
           >
             {drawing.text.split("\n").map((line, i) => (
-              <tspan key={i} x={0} dy={i ? drawing.fontSize * 1.2 : 0}>
+              <tspan key={i} x={0} y={drawing.fontSize * (1 + i * 1.2)}>
                 {line}
               </tspan>
             ))}
@@ -69,6 +71,7 @@ export function PrimitiveView({ id, data, selected, draggable }: NodeProps<Primi
     <div className={styles.node} data-testid={`primitive-${id}`} data-selected={selected}>
       <NodeResizer
         isVisible={selected && draggable}
+        keepAspectRatio={data.shape === "text" && !!data.drawing.textBox}
         minWidth={12}
         minHeight={12}
         color={data.drawing.stroke}

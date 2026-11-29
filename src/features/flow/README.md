@@ -22,6 +22,8 @@ In Select, approaching within 12 CSS pixels of an edge reveals its three points.
 
 `Primitives.tsx` shares explicit trusted SVG tags between the interactive node view and headless renderer. The wire contract is `type: "primitive"`, a five-value shape kind, and bounded typed `props`; operations use `drawing` to avoid overloading component props. Path commands are numeric tuples, never markup or raw path strings. `scene.ts` maps these to fixed-size, non-connectable nodes; standard React Flow selection, drag, resize, duplicate and delete preserve versions/tombstones. There is no manual drawing-props dialog or component parenting for primitives.
 
+**Add component → Text** opens a multiline field on the canvas. Click away or press Ctrl/Cmd+Enter to save; Escape discards the draft. Double-click a label to edit it again. Each save is one undo step. Picker-created labels store their natural text extent in `props.textBox` so resizing scales the glyphs proportionally. Text primitives without `textBox` keep their original normalized coordinates.
+
 ## Headless entry
 
 `flow-board-render.html` is wired into the parent's Vite inputs and the renderer's bounded request policy. It loads `src/flow-board-render.tsx`, which installs:
