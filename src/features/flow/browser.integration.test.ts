@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import type { Server } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
@@ -143,53 +144,66 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
         const camera = () =>
           vp.evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
         await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-        for (const zoom of [0.88, 1.7]) {
+        for (const zoom of [0.66, 0.88, 1.7]) {
           await page.mouse.move(1060, 600);
           await page.mouse.wheel(0, -Math.log2(zoom / (await camera())) / 0.002);
           await expect.poll(camera).toBeCloseTo(zoom, 1);
           const samples = [];
           for (const direction of [1, -1, 1, -1]) {
-            samples.push(
-              await page.evaluate(async (dir) => {
-                const pane = document.querySelector(".react-flow__pane")!;
-                const view = document.querySelector<HTMLElement>(".react-flow__viewport")!;
-                const start = new DOMMatrixReadOnly(view.style.transform);
-                const frame = () =>
-                  new Promise<number>((resolve) => {
-                    view.ownerDocument.defaultView!.requestAnimationFrame(resolve);
-                  });
-                const evt = (type: string, i: number) =>
-                  new MouseEvent(type, {
-                    bubbles: true,
-                    cancelable: true,
-                    view: window,
-                    button: 0,
-                    buttons: type === "mouseup" ? 0 : 1,
-                    clientX: 1060 + dir * i * 14,
-                    clientY: 600 + dir * i * 4,
-                  });
-                pane.dispatchEvent(evt("mousedown", 0));
-                const gaps = [];
-                let last = await frame();
-                for (let i = 1; i <= 60; i++) {
-                  window.dispatchEvent(evt("mousemove", i));
-                  const now = await frame();
-                  gaps.push(now - last);
-                  last = now;
+            await page.mouse.move(1060, 600);
+            const sample = await vp.evaluateHandle((view) => {
+              const originX = () => view.getBoundingClientRect().left;
+              const start = originX();
+              const moves = [performance.now()];
+              let lastX = start,
+                frame = 0;
+              const tick = (t: number) => {
+                const x = originX();
+                if (Math.abs(x - lastX) > 0.01) {
+                  moves.push(t);
+                  lastX = x;
                 }
-                window.dispatchEvent(evt("mouseup", 60));
-                await frame();
-                await frame();
-                const end = new DOMMatrixReadOnly(view.style.transform);
-                if (Math.abs(end.e - start.e - dir * 840) > 1 || window.flowTest.changes.length) {
-                  throw new Error("Pan benchmark didn't move the camera cleanly");
-                }
+                frame = requestAnimationFrame(tick);
+              };
+              frame = requestAnimationFrame(tick);
+              return () => {
+                cancelAnimationFrame(frame);
+                const gaps = moves.slice(1).map((t, i) => t - moves[i]);
                 return {
-                  p95Ms: Math.round(gaps.toSorted((a, b) => a - b)[56]),
-                  framesOver20Ms: gaps.filter((g) => g > 20).length,
+                  dx: originX() - start,
+                  positions: gaps.length,
+                  p95Ms: Math.round(gaps.toSorted((a, b) => a - b)[Math.floor(gaps.length * 0.95)]),
+                  motionGapsOver20Ms: gaps.filter((ms) => ms > 20).length,
                 };
-              }, direction),
-            );
+              };
+            });
+            try {
+              await page.mouse.down();
+              // Send real browser input at 60 Hz, independently of how fast the
+              // renderer acknowledges it. DOM dispatch skips browser hit testing.
+              const pending = [];
+              const started = performance.now();
+              for (let i = 1; i <= 60; i++) {
+                pending.push(
+                  cdp.send("Input.dispatchMouseEvent", {
+                    type: "mouseMoved",
+                    button: "left",
+                    buttons: 1,
+                    x: 1060 + direction * i * 14,
+                    y: 600 + direction * i * 4,
+                  }),
+                );
+                await delay(Math.max(0, started + i * (1000 / 60) - performance.now()));
+              }
+              await Promise.all(pending);
+            } finally {
+              await page.mouse.up();
+            }
+            const result = await sample.evaluate((finish) => finish());
+            await sample.dispose();
+            expect(Math.abs(result.dx - direction * 840)).toBeLessThan(1);
+            expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(0);
+            samples.push(result);
           }
           process.stdout.write(`${JSON.stringify({ zoom, samples })}\n`);
         }
@@ -202,42 +216,57 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     90_000,
   );
 
-  it("scrolls full-detail content during Pan without retranslating the scene every sample", async () => {
-    await loadEditor();
-    const scene = fromDiagram(
-      { nodes: [makeNode("card", 100, 100, defaults("card"), "anchor")], edges: [] },
-      empty,
-    );
-    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
-    const card = page.getByTestId("component-anchor");
-    await card.waitFor();
-    await page.getByRole("button", { name: "Pan", exact: true }).click();
-    const pane = page.locator(".react-flow__pane");
-    const pose = () =>
-      pane.evaluate((el) => ({
-        x: el.scrollLeft,
-        y: el.scrollTop,
-        transform: getComputedStyle(el.querySelector(".react-flow__viewport")!).transform,
-      }));
-    await page.mouse.move(420, 450);
-    await page.mouse.down();
-    await page.mouse.move(450, 460, { steps: 2 });
-    const before = await pose();
-    const box = await card.boundingBox();
-    await page.mouse.move(550, 510, { steps: 10 });
-    const moved = await pose();
-    const after = await card.boundingBox();
-    await page.mouse.up();
-    expect(moved.x - before.x).toBe(-100);
-    expect(moved.y - before.y).toBe(-50);
-    expect(moved.transform).toBe(before.transform);
-    expect(after!.x - box!.x).toBeCloseTo(100);
-    expect(after!.y - box!.y).toBeCloseTo(50);
-    await page.getByRole("button", { name: "Select", exact: true }).click();
-    expect((await pose()).x).toBe(0);
-    expect((await card.boundingBox())!.x).toBeCloseTo(after!.x, 0);
-    expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(0);
-  });
+  it.each(["Pan", "Select"])(
+    "scrolls full-detail content during a %s pane drag without hit-testing the scene",
+    async (tool) => {
+      await loadEditor();
+      const scene = fromDiagram(
+        { nodes: [makeNode("card", 100, 100, defaults("card"), "anchor")], edges: [] },
+        empty,
+      );
+      await page.evaluate(
+        (raw) => window.flowTest.setScene(JSON.parse(raw)),
+        JSON.stringify(scene),
+      );
+      const card = page.getByTestId("component-anchor");
+      await card.waitFor();
+      await page.getByRole("button", { name: tool, exact: true }).click();
+      const pane = page.locator(".react-flow__pane");
+      const pose = () =>
+        pane.evaluate((el) => ({
+          x: el.scrollLeft,
+          y: el.scrollTop,
+          transform: getComputedStyle(el.querySelector(".react-flow__viewport")!).transform,
+        }));
+      await page.mouse.move(100, 240);
+      await page.mouse.down();
+      await page.mouse.move(130, 250, { steps: 2 });
+      const before = await pose();
+      const box = await card.boundingBox();
+      await page.mouse.move(230, 300, { steps: 10 });
+      const moved = await pose();
+      const after = await card.boundingBox();
+      const hitAtCard = () =>
+        card.evaluate((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          const target = document.elementFromPoint(x + width / 2, y + height / 2);
+          return { pane: target?.matches(".react-flow__pane"), card: el.contains(target) };
+        });
+      // A real drag crosses SVG and HTML, not just a stream of synthetic pane events.
+      expect(await hitAtCard()).toEqual({ pane: true, card: false });
+      await page.mouse.up();
+      expect(moved.x - before.x).toBe(-100);
+      expect(moved.y - before.y).toBe(-50);
+      expect(moved.transform).toBe(before.transform);
+      expect(after!.x - box!.x).toBeCloseTo(100);
+      expect(after!.y - box!.y).toBeCloseTo(50);
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      expect((await pose()).x).toBe(0);
+      expect(await hitAtCard()).toEqual({ pane: false, card: true });
+      expect((await card.boundingBox())!.x).toBeCloseTo(after!.x, 0);
+      expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(0);
+    },
+  );
 
   it("pans a zoomed touch canvas and restores its exact camera on release", async () => {
     const touch = await browser.newContext({

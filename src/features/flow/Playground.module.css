@@ -292,12 +292,24 @@
   will-change: scroll-position;
 }
 
-.canvas [data-scroll-camera]::before {
+.canvas [data-scroll-camera]::before,
+.canvas [data-scroll-camera]::after {
   content: "";
   position: absolute;
   inset: 0 auto auto 0;
   width: 300%;
   height: 300%;
+}
+
+/* One transparent pointer target above the moving HTML and SVG. Hit testing
+   stops at the pane instead of walking the scene on each drag sample. Shares
+   the grid's scroll range; the toolbar and minimap are outside the pane. */
+.canvas [data-scroll-camera]::after {
+  z-index: 3;
+  pointer-events: auto;
+}
+
+.canvas [data-scroll-camera]::before {
   background: url("./pan-grid.svg") var(--pan-grid-offset) / var(--pan-grid-gap) var(--pan-grid-gap)
     repeat;
   pointer-events: none;
