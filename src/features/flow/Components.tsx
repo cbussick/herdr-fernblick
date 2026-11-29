@@ -1,8 +1,9 @@
 import { memo, useContext } from "react";
-import { Handle, NodeResizer, Position } from "@xyflow/react";
+import { Handle, NodeResizer } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
 import { Box, Pencil } from "lucide-react";
 import type { ComponentData, ComponentNode } from "./model";
+import { handleLayout } from "./handleLayout";
 import { componentStyle, EditContext, icons } from "./componentPresentation";
 import styles from "./Playground.module.css";
 
@@ -97,7 +98,7 @@ export const ComponentContent = memo(function ComponentContent({ data }: { data:
     </>
   );
 });
-export function ComponentView({ id, data, selected }: NodeProps<ComponentNode>) {
+export function ComponentView({ id, data, selected, isConnectable }: NodeProps<ComponentNode>) {
   const edit = useContext(EditContext);
   return (
     <div
@@ -105,6 +106,7 @@ export function ComponentView({ id, data, selected }: NodeProps<ComponentNode>) 
       style={componentStyle(data)}
       data-kind={data.kind}
       data-selected={selected}
+      data-attachment-node={id}
       data-testid={`component-${id}`}
     >
       <NodeResizer
@@ -115,12 +117,15 @@ export function ComponentView({ id, data, selected }: NodeProps<ComponentNode>) 
         handleClassName={styles["no-drag"]}
         lineClassName={styles["no-drag"]}
       />
-      {[Position.Top, Position.Right, Position.Bottom, Position.Left].map((position) => (
+      {handleLayout.map((slot) => (
         <Handle
-          key={position}
+          key={slot.id}
           type="source"
-          id={position}
-          position={position}
+          id={slot.id}
+          isConnectable={isConnectable}
+          isConnectableStart={isConnectable}
+          style={slot.style}
+          position={slot.position}
           className={`${styles["handle"]} ${styles["no-drag"]}`}
         />
       ))}

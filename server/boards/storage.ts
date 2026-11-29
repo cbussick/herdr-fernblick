@@ -19,6 +19,7 @@ import type {
   BoardTab,
   BoardTarget,
 } from "../../packages/pi-live-chat/boardProtocol.js";
+import { handleSlots } from "../../packages/pi-live-chat/flowHandles.js";
 import { flowCatalog, flowComponentPropsSchema } from "../../packages/pi-live-chat/flowProtocol.js";
 import { flowDependencies } from "./flowScene.js";
 import {
@@ -858,6 +859,7 @@ export class BoardStore {
         return {
           engine: state.scene.engine,
           components: flowCatalog,
+          connectionHandles: handleSlots,
           propsSchema: z.toJSONSchema(flowComponentPropsSchema),
           primitives: {
             kinds: primitiveKinds,

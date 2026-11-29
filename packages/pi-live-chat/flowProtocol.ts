@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { flowHandleSchema } from "./flowHandles.js";
 import type { BoardScene } from "./boardProtocol.js";
 import { primitiveKinds, primitivePropsSchema } from "./primitiveProtocol.js";
 
@@ -112,8 +113,8 @@ export const flowElementSchema = z.discriminatedUnion("type", [
       type: z.literal("connection"),
       source: flowIdSchema,
       target: flowIdSchema,
-      sourceHandle: z.enum(["top", "right", "bottom", "left"]),
-      targetHandle: z.enum(["top", "right", "bottom", "left"]),
+      sourceHandle: flowHandleSchema,
+      targetHandle: flowHandleSchema,
       label: z.string().max(256),
       color,
     })

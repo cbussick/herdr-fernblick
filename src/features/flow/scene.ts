@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Node } from "@xyflow/react";
 import { boardSceneSchema, MAX_BOARD_BYTES } from "../../../packages/pi-live-chat/boardProtocol";
 import type { BoardScene } from "../../../packages/pi-live-chat/boardProtocol";
+import { flowHandleSchema } from "../../../packages/pi-live-chat/flowHandles";
 import { validateFlowGraph } from "../../../packages/pi-live-chat/flowProtocol";
 import type { FlowElement } from "../../../packages/pi-live-chat/flowProtocol";
 import { edgeOptions, makeId } from "./model";
@@ -10,7 +11,6 @@ import { isInk } from "./ink";
 
 type ValidatedScene = Omit<BoardScene, "elements"> & { elements: Array<FlowElement> };
 const rasterMime = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-const handlePosition = z.enum(["top", "right", "bottom", "left"]);
 const edgeLabel = z.union([z.string(), z.number(), z.boolean()]);
 
 export function validateScene(input: unknown): ValidatedScene {
@@ -199,8 +199,8 @@ export function fromDiagram(diagram: Diagram, base: BoardScene): BoardScene {
         version: 1,
         source: e.source,
         target: e.target,
-        sourceHandle: handlePosition.parse(e.sourceHandle || "right"),
-        targetHandle: handlePosition.parse(e.targetHandle || "left"),
+        sourceHandle: flowHandleSchema.parse(e.sourceHandle || "right"),
+        targetHandle: flowHandleSchema.parse(e.targetHandle || "left"),
         label: String(edgeLabel.parse(e.label ?? "")),
         color: String(e.style?.stroke || edgeOptions.style.stroke),
       });

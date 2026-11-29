@@ -581,13 +581,30 @@
   height: 9px;
   background: #9aacc5;
   border: 2px solid white;
-  opacity: 0.3;
+  visibility: hidden;
 }
 
-.component:hover .handle,
-.component[data-selected="true"] .handle {
-  opacity: 1;
+.component[data-reveal-side="left"] .handle[data-handlepos="left"],
+.component[data-reveal-side="right"] .handle[data-handlepos="right"],
+.component[data-reveal-side="top"] .handle[data-handlepos="top"],
+.component[data-reveal-side="bottom"] .handle[data-handlepos="bottom"],
+.handle:global(.connectingfrom),
+.handle:global(.clickconnecting),
+.handle:global(.valid) {
+  visibility: visible;
+}
+
+.handle:global(.valid),
+.handle:global(.clickconnecting),
+.handle:hover {
   background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .component[data-selected="true"] .handle:global(.connectable) {
+    visibility: visible;
+  }
 }
 
 .edit-badge {

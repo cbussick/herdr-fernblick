@@ -47,7 +47,7 @@ describe("flow scene boundary", () => {
         op: "update",
         id: "edge",
         source: "boundary",
-        sourceHandle: "bottom",
+        sourceHandle: "bottom-75",
         label: "uses",
         color: "#654321",
       },
@@ -66,7 +66,7 @@ describe("flow scene boundary", () => {
     });
     expect(next.elements[3]).toMatchObject({
       source: "boundary",
-      sourceHandle: "bottom",
+      sourceHandle: "bottom-75",
       label: "uses",
     });
     expect(scene.elements[1].version).toBe(1);

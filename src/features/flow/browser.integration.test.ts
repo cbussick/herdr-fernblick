@@ -613,6 +613,120 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     expect(elements.filter((e) => e.isDeleted)).toHaveLength(1);
   });
 
+  it("reveals one edge and drops on distinct quarter points at different zooms", async () => {
+    await loadEditor();
+    const scene = fromDiagram(
+      {
+        nodes: [
+          makeNode("card", 0, 0, undefined, "source"),
+          makeNode("card", 520, 0, undefined, "target"),
+        ],
+        edges: [],
+      },
+      empty,
+    );
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
+    await page.getByRole("button", { name: "Fit drawing", exact: true }).click();
+    const source = page.getByTestId("component-source"),
+      target = page.getByTestId("component-target");
+    const box = async (loc: typeof source) => {
+      const b = await loc.boundingBox();
+      if (!b) {
+        throw new Error("Expected a mounted component");
+      }
+      return b;
+    };
+    const slot = (id: string) => target.locator(`[data-handleid="${id}"]`);
+    let firstWidth = 0;
+    for (const suffix of [25, 75]) {
+      if (suffix === 75) {
+        await page.getByRole("button", { name: "Zoom Out", exact: true }).click();
+        await expect.poll(async () => (await box(source)).width).toBeLessThan(firstWidth * 0.9);
+      }
+      const a = await box(source),
+        b = await box(target);
+      firstWidth = a.width;
+      const sx = a.x + a.width,
+        sy = a.y + (a.height * suffix) / 100;
+      const ty = b.y + (b.height * suffix) / 100;
+      const from = source.locator(`[data-handleid="right-${suffix}"]`);
+      await page.mouse.move(sx + 18, sy);
+      expect(await from.isVisible()).toBe(false);
+      await page.mouse.move(sx + 10, sy);
+      await from.waitFor();
+      expect(await source.locator("[data-handleid]:visible").count()).toBe(3);
+      await page.mouse.move(sx - 1, sy);
+      await page.mouse.down();
+      await page.mouse.move(b.x - 21, ty, { steps: 5 });
+      await slot(`left-${suffix}`).waitFor();
+      expect(await target.locator("[data-handleid]:visible").count()).toBe(3);
+      expect(await target.locator(".valid").count()).toBe(0);
+      await page.mouse.move(b.x - 9, ty);
+      await target.locator(`[data-handleid="left-${suffix}"].valid`).waitFor();
+      await page.mouse.up();
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            window.flowTest.changes
+              .at(-1)
+              ?.elements.filter((e) => e.type === "connection")
+              .map((e) => [e.sourceHandle, e.targetHandle]),
+          ),
+        )
+        .toContainEqual([`right-${suffix}`, `left-${suffix}`]);
+    }
+    const saved = await page.evaluate(() => JSON.stringify(window.flowTest.changes.at(-1)));
+    await loadEditor();
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), saved);
+    await expect.poll(() => page.locator(".react-flow__edge-path").count()).toBe(2);
+    await page.goto(`${origin}/flow-board-render.html`);
+    await page.evaluate((raw) => window.prepareFlowBoardScene(JSON.parse(raw)), saved);
+    // Inspect both exported paths in the rendered (fitted) coordinate system.
+    const fractions = await page.evaluate(() => {
+      const paths = Array.from(
+        document.querySelectorAll<SVGPathElement>("[data-render-connections] path[stroke]"),
+      );
+      const a = document.querySelector('[data-render-node="source"]')!.getBoundingClientRect();
+      const b = document.querySelector('[data-render-node="target"]')!.getBoundingClientRect();
+      return paths.map((path) => {
+        const matrix = path.getScreenCTM()!;
+        const start = path.getPointAtLength(0).matrixTransform(matrix);
+        const end = path.getPointAtLength(path.getTotalLength()).matrixTransform(matrix);
+        return [(start.y - a.top) / a.height, (end.y - b.top) / b.height];
+      });
+    });
+    expect(fractions).toHaveLength(2);
+    for (const [i, pair] of fractions.entries()) {
+      for (const fraction of pair) {
+        expect(fraction).toBeCloseTo(i === 0 ? 0.25 : 0.75);
+      }
+    }
+  });
+  it("reveals handles on touch selection but not when the board is locked", async () => {
+    const touch = await browser.newPage({ hasTouch: true, viewport: { width: 900, height: 700 } });
+    try {
+      await touch.goto(`${origin}/src/features/flow/editor.test.html`);
+      await touch.waitForFunction(() => window.flowTest?.ready);
+      const scene = fromDiagram(
+        { nodes: [makeNode("card", 200, 100, undefined, "card")], edges: [] },
+        empty,
+      );
+      await touch.evaluate(
+        (raw) => window.flowTest.setScene(JSON.parse(raw)),
+        JSON.stringify(scene),
+      );
+      await touch.getByRole("button", { name: "Fit drawing", exact: true }).tap();
+      const card = touch.getByTestId("component-card");
+      const visible = card.locator("[data-handleid]:visible");
+      expect(await visible.count()).toBe(0);
+      await card.tap();
+      await expect.poll(() => visible.count()).toBe(12);
+      await touch.evaluate(() => window.flowTest.setLocked(true));
+      await expect.poll(() => visible.count()).toBe(0);
+    } finally {
+      await touch.close();
+    }
+  });
   it("saves connection label and color through the dialog submit button", async () => {
     await loadEditor();
     const scene = fromDiagram(
