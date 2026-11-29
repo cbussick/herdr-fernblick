@@ -34,6 +34,7 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   useReactFlow,
 } from "@xyflow/react";
 import type {
@@ -75,6 +76,8 @@ function deselect<T extends { selected?: boolean }>(item: T): T {
   return item.selected ? { ...item, selected: false } : item;
 }
 const deleteKeys = ["Backspace", "Delete"];
+// Reserve the primary mouse button for the marquee; retain middle-drag and touch navigation.
+const middleButton = [1];
 const nodeTypes = { component: ComponentView, ink: InkView, primitive: PrimitiveView };
 type Editing = { data: ComponentData; id?: string };
 function Playground(props: BoardEditorProps) {
@@ -224,8 +227,9 @@ function Playground(props: BoardEditorProps) {
     resetting ||
     pendingImport
   );
-  const canConnect = !locked && !modal && tool === "select";
-  const connectionRadius = useHandleProximity(canvas, canConnect);
+  const canSelect = !locked && !modal && tool === "select";
+  const panOnDrag = tool === "pan" || (locked && tool === "select") || (canSelect && middleButton);
+  const connectionRadius = useHandleProximity(canvas, canSelect);
   const modalRef = useRef(modal);
   useEffect(() => {
     if (!modal && pickerTrigger.current) {
@@ -844,15 +848,19 @@ function Playground(props: BoardEditorProps) {
                 noPanClassName={styles["no-pan"]}
                 noWheelClassName={styles["no-wheel"]}
                 deleteKeyCode={locked || modal || tool !== "select" ? null : deleteKeys}
-                nodesDraggable={!locked && !modal && tool === "select"}
-                nodesConnectable={canConnect}
+                nodesDraggable={canSelect}
+                nodesConnectable={canSelect}
                 connectionRadius={connectionRadius}
-                elementsSelectable={!locked && !modal && tool === "select"}
+                elementsSelectable={canSelect}
+                selectionOnDrag={canSelect}
+                selectionMode={SelectionMode.Partial}
+                autoPanOnSelection={false}
                 nodesFocusable={!placement}
                 edgesFocusable={!placement}
                 onMoveStart={panCamera.start}
                 onMoveEnd={panCamera.end}
-                panOnDrag={tool === "select" || tool === "pan"}
+                panOnDrag={panOnDrag}
+                panActivationKeyCode="Space"
                 zoomOnDoubleClick={tool === "select" || tool === "pan"}
                 elevateNodesOnSelect={false}
                 proOptions={{ hideAttribution: false }}

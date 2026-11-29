@@ -103,6 +103,65 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     expect(await cursor()).toBe("default");
   });
 
+  it("box-selects intersecting nodes and Space-drags over the selection without moving it", async () => {
+    await loadEditor();
+    const scene = fromDiagram(
+      {
+        nodes: [
+          makeNode("card", 220, 170, undefined, "left"),
+          makeNode("card", 600, 170, undefined, "right"),
+          makeNode("card", 750, 430, undefined, "outside"),
+        ],
+        edges: [],
+      },
+      empty,
+    );
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
+    const left = page.getByTestId("component-left"),
+      right = page.getByTestId("component-right"),
+      outside = page.getByTestId("component-outside");
+    const a = (await left.boundingBox())!,
+      b = (await right.boundingBox())!;
+    const camera = () =>
+      page.locator(".react-flow__viewport").evaluate((el) => getComputedStyle(el).transform);
+    const initialCamera = await camera();
+    await page.mouse.move(a.x - 20, a.y - 20);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 15, b.y + b.height + 15, { steps: 6 });
+    expect(await page.locator(".react-flow__selection").isVisible()).toBe(true);
+    await page.mouse.up();
+    expect(await camera()).toBe(initialCamera);
+    expect(await left.getAttribute("data-selected")).toBe("true");
+    expect(await right.getAttribute("data-selected")).toBe("true");
+    expect(await outside.getAttribute("data-selected")).toBe("false");
+    await page.keyboard.down("Space");
+    try {
+      await page.mouse.move(a.x + 30, a.y + 30);
+      await page.mouse.down();
+      await page.mouse.move(a.x + 120, a.y + 70, { steps: 6 });
+      await page.mouse.up();
+    } finally {
+      await page.keyboard.up("Space");
+    }
+    expect(await camera()).not.toBe(initialCamera);
+    expect(await left.getAttribute("data-selected")).toBe("true");
+    const moved = (await left.boundingBox())!;
+    expect(moved.x - a.x).toBeCloseTo(90);
+    expect(moved.y - a.y).toBeCloseTo(40);
+    expect(await right.getAttribute("data-selected")).toBe("true");
+    expect(
+      await page.getByRole("button", { name: "Select", exact: true }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    const c = (await outside.boundingBox())!;
+    await page.mouse.move(c.x - 16, c.y - 16);
+    await page.mouse.down();
+    await page.mouse.move(c.x + 15, c.y + 15, { steps: 3 });
+    await page.mouse.up();
+    expect(await left.getAttribute("data-selected")).toBe("false");
+    expect(await outside.getAttribute("data-selected")).toBe("true");
+    expect(await page.evaluate(() => window.flowTest.changes)).toHaveLength(0);
+  });
+
   // Opt-in frame timing, not a wall-clock CI gate. See README for the command.
   it.runIf(process.env.FERNBLICK_PAN_BENCH === "1")(
     "profiles zoomed pane dragging",
@@ -234,6 +293,9 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
       await card.waitFor();
       await page.getByRole("button", { name: "Fit drawing", exact: true }).click();
       await page.getByRole("button", { name: tool, exact: true }).click();
+      if (tool === "Select") {
+        await page.keyboard.down("Space");
+      }
       const pane = page.locator(".react-flow__pane");
       const pose = () =>
         pane.evaluate((el) => ({
@@ -263,6 +325,9 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
       expect(moved.transform).toBe(before.transform);
       expect(after!.x - box!.x).toBeCloseTo(100);
       expect(after!.y - box!.y).toBeCloseTo(50);
+      if (tool === "Select") {
+        await page.keyboard.up("Space");
+      }
       await page.getByRole("button", { name: "Select", exact: true }).click();
       expect((await pose()).x).toBe(0);
       expect(await hitAtCard()).toEqual({ pane: false, card: true });
@@ -271,42 +336,45 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     },
   );
 
-  it("pans a zoomed touch canvas and restores its exact camera on release", async () => {
-    const touch = await browser.newContext({
-      hasTouch: true,
-      viewport: { width: 1024, height: 768 },
-    });
-    try {
-      const p = await touch.newPage();
-      await p.goto(`${origin}/src/features/flow/editor.test.html`);
-      await p.waitForFunction(() => window.flowTest?.ready);
-      const scene = fromDiagram(
-        { nodes: [makeNode("card", 0, 0, defaults("card"), "touch-card")], edges: [] },
-        empty,
-      );
-      await p.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
-      await p.getByRole("button", { name: "Pan", exact: true }).click();
-      const card = p.getByTestId("component-touch-card");
-      const box = await card.boundingBox();
-      const cdp = await touch.newCDPSession(p);
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchStart",
-        touchPoints: [{ x: 510, y: 400 }],
+  it.each(["Pan", "Select"])(
+    "touch-pans in %s and restores its exact camera on release",
+    async (tool) => {
+      const touch = await browser.newContext({
+        hasTouch: true,
+        viewport: { width: 1024, height: 768 },
       });
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{ x: 385, y: 325 }],
-      });
-      await expect.poll(() => p.locator("[data-scroll-camera]").count()).toBe(1);
-      expect((await card.boundingBox())!.x - box!.x).toBeCloseTo(-125, 0);
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await expect.poll(() => p.locator("[data-scroll-camera]").count()).toBe(0);
-      expect((await card.boundingBox())!.y - box!.y).toBeCloseTo(-75, 0);
-      expect(await p.evaluate(() => window.flowTest.changes.length)).toBe(0);
-    } finally {
-      await touch.close();
-    }
-  });
+      try {
+        const p = await touch.newPage();
+        await p.goto(`${origin}/src/features/flow/editor.test.html`);
+        await p.waitForFunction(() => window.flowTest?.ready);
+        const scene = fromDiagram(
+          { nodes: [makeNode("card", 0, 0, defaults("card"), "touch-card")], edges: [] },
+          empty,
+        );
+        await p.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
+        await p.getByRole("button", { name: tool, exact: true }).click();
+        const card = p.getByTestId("component-touch-card");
+        const box = await card.boundingBox();
+        const cdp = await touch.newCDPSession(p);
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ x: 510, y: 400 }],
+        });
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: 385, y: 325 }],
+        });
+        await expect.poll(() => p.locator("[data-scroll-camera]").count()).toBe(1);
+        expect((await card.boundingBox())!.x - box!.x).toBeCloseTo(-125, 0);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await expect.poll(() => p.locator("[data-scroll-camera]").count()).toBe(0);
+        expect((await card.boundingBox())!.y - box!.y).toBeCloseTo(-75, 0);
+        expect(await p.evaluate(() => window.flowTest.changes.length)).toBe(0);
+      } finally {
+        await touch.close();
+      }
+    },
+  );
 
   it("keeps the minimap live, pannable and zoomable without publishing camera changes", async () => {
     await loadEditor();
@@ -423,6 +491,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
   it("previews the configured card at the pointer and places it once on a zoomed, panned canvas", async () => {
     await loadEditor();
     await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+    await page.getByRole("button", { name: "Pan", exact: true }).click();
     await page.mouse.move(230, 220);
     await page.mouse.down();
     await page.mouse.move(330, 280, { steps: 5 });

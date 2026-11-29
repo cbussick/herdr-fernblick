@@ -313,11 +313,21 @@
   --xy-background-color-default: #f8fafc;
 }
 
-.canvas[data-tool="select"] :global(.react-flow__pane:not(.dragging)),
+.canvas[data-tool="select"] :global(.react-flow__pane:not(.draggable, .dragging)),
 .canvas[data-tool="select"] :global(.react-flow__node:not(.dragging)),
 .canvas[data-tool="select"] :global(.react-flow__edge),
 .canvas[data-tool="select"] :global(.react-flow__nodesselection-rect) {
   cursor: default;
+}
+
+/* Space makes the pane draggable. Hit the pane even over a node, handle or group,
+   so a temporary hand drag cannot move the selection or start a connection. */
+.canvas[data-tool="select"]
+  :global(.react-flow__pane.draggable:not(.selection, [data-scroll-camera]))::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
 }
 
 .canvas [data-scroll-camera] {

@@ -92,7 +92,11 @@ export function DrawingTools({
           type="button"
           key={item.tool}
           aria-label={item.label}
-          title={item.label}
+          title={
+            item.tool === "select"
+              ? "Select: drag to box-select; hold Space and drag to pan"
+              : item.label
+          }
           aria-pressed={tool === item.tool}
           disabled={disabled}
           onClick={() => setTool(item.tool)}
