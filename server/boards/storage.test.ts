@@ -114,6 +114,74 @@ it.each([undefined, "excalidraw"])(
   },
 );
 
+it("keeps an ordered directory across restarts and deletes the conversation's tab data", async () => {
+  const key = JSON.stringify(["/herdr", "session"]);
+  const root = await store.open(key);
+  const [a, b] = await Promise.all(
+    ["A", "B"].map((title) => store.changeTab(key, title, undefined, validate)),
+  );
+  await store.changeTab(key, "Overview renamed", root.id, validate);
+  for (const tab of [a, b]) {
+    await store.open(await store.ownedKey(key, tab.id, validate));
+  }
+  store.close();
+  store = new BoardStore(directory);
+  expect((await store.listTabs(key)).map((t) => t.title)).toEqual(["Overview renamed", "A", "B"]);
+  expect(await store.deleteConversation("session", key)).toEqual(
+    expect.arrayContaining([root.id, a.id, b.id]),
+  );
+  expect(await readdir(directory)).not.toContain(`${root.id}.tabs.json`);
+  await expect(store.read(a.id)).rejects.toThrow("not found");
+});
+it("never borrows observations or operation receipts from another tab", async () => {
+  const key = "session-key";
+  const tab = await store.changeTab(key, "Other", undefined, validate);
+  await store.open(await store.ownedKey(key, tab.id, validate));
+  const scene = { ...blank(), elements: [rectangle()] };
+  for (const id of [boardId, tab.id]) {
+    await store.save(id, 0, scene, validate);
+  }
+  const grant = store.grant(boardId, owner, "edit", 1, "request", { key, pinned: true });
+  await store.handle(request(grant, "activate"), validate);
+  await store.handle(request(grant, "read"), validate);
+  const update = apply(grant, [{ op: "update", id: "rect", x: 7 }], 1);
+  expect(
+    await store.handle({ ...update, action: "apply-tab", selectedBoardId: tab.id }, validate),
+  ).toMatchObject({ applied: [], skipped: [{ id: "rect" }] });
+  await expect(store.handle(update, validate)).rejects.toThrow("different content");
+  expect((await store.read(tab.id)).scene).toEqual(scene);
+});
+
+it("requires collection edit access and never treats a missing rename target as create", async () => {
+  const key = "session-key";
+  const rename = { selectedBoardId: boardId, title: "New" };
+  const standalone = await active("edit");
+  await expect(store.handle(request(standalone, "rename", rename), validate)).rejects.toMatchObject(
+    { status: 403 },
+  );
+  for (const mode of ["read", "edit"] as const) {
+    const grant = store.grant(boardId, owner, mode, 0, "request", { key, pinned: true });
+    await store.handle(request(grant, "activate"), validate);
+    if (mode === "read") {
+      await expect(store.handle(request(grant, "rename", rename), validate)).rejects.toThrow(
+        "read-only",
+      );
+    } else {
+      await expect(
+        store.handle(request(grant, "rename", { title: "New" }), validate),
+      ).rejects.toThrow();
+      await expect(
+        store.handle(request(grant, "rename", { ...rename, title: " " }), validate),
+      ).rejects.toThrow();
+    }
+    store.revoke(grant.grantId);
+    await expect(store.handle(request(grant, "rename", rename), validate)).rejects.toMatchObject({
+      status: 403,
+    });
+  }
+  expect((await store.listTabs(key)).map((t) => t.title)).toEqual(["Overview"]);
+});
+
 it("serves an authorized catalog with read-only grants", async () => {
   const grant = await active("read");
   const result = await store.handle(request(grant, "catalog"), validate);

@@ -38,6 +38,7 @@ interface ConversationDockProps {
     action?: ReactNode;
   };
   recovery?: ReactNode;
+  boardTitle?: string;
 }
 export function ConversationDock({
   conversation,
@@ -45,6 +46,7 @@ export function ConversationDock({
   inert,
   activity,
   recovery,
+  boardTitle,
 }: ConversationDockProps) {
   const dock = useRef<HTMLElement>(null);
   const size = useConversationSize(dock);
@@ -127,7 +129,7 @@ export function ConversationDock({
             {activity.working && !activity.warning ? (
               <StatusIndicator status="working" label="Working" />
             ) : (
-              activity.message || null
+              activity.message || "Conversation"
             )}
           </p>
           {activity.detail}
@@ -155,7 +157,7 @@ export function ConversationDock({
       >
         <textarea
           aria-label="Message the agent"
-          placeholder="Message…"
+          placeholder={boardTitle ? `Ask about ${boardTitle}…` : "Message…"}
           title="Enter to send; Shift+Enter for a new line"
           value={conversation.draft}
           readOnly={conversation.sending}

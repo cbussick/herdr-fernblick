@@ -130,6 +130,15 @@ describe("ChatMessageText formatting", () => {
     expect(html).not.toContain("**[");
   });
 
+  it("links a generated board route without enabling arbitrary relative Markdown links", () => {
+    const href = "/sessions/session-a/whiteboard?boardId=" + "a".repeat(64);
+    const html = renderToStaticMarkup(
+      <ChatMessageText text={`[API sketch](${href}) [other](/api/uploads)`} />,
+    );
+    expect(html).toContain(`href="${href}"`);
+    expect(html).not.toContain('href="/api/uploads"');
+  });
+
   it("renders URL wikilinks and aliases, leaving unresolved note targets literal", () => {
     const html = renderToStaticMarkup(
       <ChatMessageText text="[[https://example.com|Docs]] [[www.example.com]] [[My note|Note]]" />,

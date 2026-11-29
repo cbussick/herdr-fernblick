@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   boardGrantSchema,
+  boardTabSchema,
+  boardTabsSchema,
   boardReplySchema,
   boardRevokeSchema,
   boardRunRevokeSchema,
@@ -230,7 +232,7 @@ async function rpc(
   return requireValue(frames.filter((f) => f.type === "board-reply").find((f) => f.id === id));
 }
 async function control(
-  action: "begin" | "grant" | "end" | "open",
+  action: "begin" | "grant" | "end" | "open" | "list",
   runId: string,
   lifetime?: "connection",
 ) {
@@ -256,6 +258,92 @@ it("defaults new conversations to React Flow without converting an existing boar
   expect(flow.scene).toMatchObject({ engine: "react-flow", elements: [] });
   const reopened = await post();
   expect(boardStateSchema.parse(await reopened.json()).scene.engine).toBe("react-flow");
+});
+
+it("uses the same persisted tab directory from the browser and Pi; selecting a tab does not retarget a prompt", async () => {
+  const overview = await open();
+  const tab = boardTabSchema.parse(await (await post("create", { title: "Notes" })).json());
+  const notes = boardStateSchema.parse(await (await post("", { boardId: tab.id })).json());
+  const command = (await send("edit", notes)).command;
+  if (!command || command.action !== "send" || !command.board) {
+    throw new Error("Missing prompt grant");
+  }
+  const grant = command.board;
+  expect(grant.boardId).toBe(notes.id);
+  expect((await rpc(grant, "activate")).ok).toBe(true);
+  const made = await rpc(grant, "create", { title: "API sketch" });
+  expect(made.ok).toBe(true);
+  const api = boardTabSchema.extend({ url: z.string() }).parse(made.data);
+  expect(api.url).toContain(`/sessions/session/whiteboard?boardId=${api.id}`);
+  // Viewing the first tab while Pi works on the third must not redirect writes.
+  await open();
+  const createShape = {
+    action: "apply" as const,
+    operations: [{ op: "create" as const, id: "box", kind: "card" as const, x: 0, y: 0 }],
+    baseRevision: 0,
+    operationId: randomUUID(),
+  };
+  expect((await rpc(grant, "apply", createShape)).ok).toBe(true);
+  expect(
+    (
+      await rpc(grant, "apply-tab", {
+        ...createShape,
+        action: "apply-tab",
+        operationId: randomUUID(),
+        selectedBoardId: api.id,
+      })
+    ).ok,
+  ).toBe(true);
+  expect((await boards.read(overview.id)).revision).toBe(0);
+  expect((await boards.read(api.id)).revision).toBe(1);
+  expect((await boards.read(notes.id)).revision).toBe(1);
+  expect((await post("rename", { boardId: tab.id, title: "Decisions" })).status).toBe(200);
+  const beforeRename = await boards.read(overview.id);
+  const notify = vi.fn();
+  const unsubscribe = boards.subscribeTabs(boardSessionKey(snapshot), notify);
+  expect(
+    await rpc(grant, "rename", { selectedBoardId: overview.id, title: "Architecture" }),
+  ).toMatchObject({
+    ok: true,
+    data: { id: overview.id, title: "Architecture" },
+  });
+  expect(notify).toHaveBeenCalledOnce();
+  unsubscribe();
+  expect(await boards.read(overview.id)).toEqual(beforeRename);
+  const tabs = boardTabsSchema.parse(await (await post("list")).json());
+  expect(tabs.map((t) => [t.title, t.agentWorking])).toEqual([
+    ["Architecture", false],
+    ["Decisions", false],
+    ["API sketch", true],
+  ]);
+  expect((await rpc(grant, "list")).data).toMatchObject({
+    count: 3,
+    pinnedBoardId: notes.id,
+    boards: tabs,
+  });
+  const other = await boards.open(JSON.stringify(["/herdr.sock", "other"]));
+  expect((await post("", { boardId: other.id })).status).toBe(403);
+  expect((await post("rename", { boardId: other.id, title: "No" })).status).toBe(403);
+  expect((await rpc(grant, "read-tab", { selectedBoardId: other.id })).ok).toBe(false);
+  expect((await rpc(grant, "rename", { selectedBoardId: other.id, title: "No" })).ok).toBe(false);
+  expect((await post("revoke", { boardId: api.id })).status).toBe(200);
+  expect((await rpc(grant, "create", { title: "No" })).ok).toBe(false);
+});
+it("lists without a scene read and rejects an implicit terminal target once several boards exist", async () => {
+  const run = randomUUID();
+  expect((await control("begin", run)).ok).toBe(true);
+  const spy = vi.spyOn(boards, "open");
+  expect((await control("list", run)).data).toMatchObject({ count: 1 });
+  expect(spy).not.toHaveBeenCalled();
+  const { grant } = grantEnvelopeSchema.parse((await control("grant", run)).data);
+  await post("create", { title: "Second" });
+  expect(await rpc(grant, "read", { includeImage: false })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("Multiple whiteboards"),
+  });
+  expect(
+    (await rpc(grant, "read-tab", { selectedBoardId: grant.boardId, includeImage: false })).ok,
+  ).toBe(true);
 });
 
 it("exports unsynced drafts as a PNG without saving, granting tools or sending a prompt", async () => {

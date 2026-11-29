@@ -5,6 +5,20 @@ import { primitivePropsSchema } from "./primitiveProtocol.js";
 // Boards contain structured React Flow records; tools receive bounded data, never JS.
 export const MAX_BOARD_BYTES = 12 * 1024 * 1024;
 export const boardIdSchema = z.string().regex(/^[a-f0-9]{64}$/);
+export const boardTitleSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\r\n\t]+$/);
+export const MAX_BOARD_TABS = 32;
+export const boardTabSchema = z.object({
+  id: boardIdSchema,
+  title: boardTitleSchema,
+  agentWorking: z.boolean().optional(),
+});
+export const boardTabsSchema = z.array(boardTabSchema).min(1).max(MAX_BOARD_TABS);
+export type BoardTab = z.infer<typeof boardTabSchema>;
 const elementIdSchema = z
   .string()
   .min(1)
@@ -113,7 +127,20 @@ export const boardRequestSchema = z.object({
   target: boardTargetSchema,
   grantId: z.string().uuid(),
   boardId: boardIdSchema,
-  action: z.enum(["activate", "read", "apply", "revoke", "catalog"]),
+  action: z.enum([
+    "activate",
+    "read",
+    "apply",
+    "revoke",
+    "catalog",
+    "list",
+    "create",
+    "rename",
+    "read-tab",
+    "apply-tab",
+  ]),
+  selectedBoardId: boardIdSchema.optional(),
+  title: boardTitleSchema.optional(),
   offset: z.number().int().min(0).max(2000).optional(),
   limit: z.number().int().min(1).max(100).optional(),
   includeImage: z.boolean().optional(),
@@ -130,7 +157,7 @@ export const boardControlSchema = z
     id: z.string().uuid(),
     target: boardTargetSchema,
     runId: z.string().uuid(),
-    action: z.enum(["begin", "grant", "end", "open"]),
+    action: z.enum(["begin", "grant", "end", "open", "list"]),
     lifetime: z.literal("connection").optional(),
   })
   .strict();

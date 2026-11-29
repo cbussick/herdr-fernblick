@@ -1,6 +1,7 @@
 import type {
   BoardScene,
   BoardState,
+  BoardTab,
   BoardTarget,
 } from "../../../packages/pi-live-chat/boardProtocol";
 import { ApiError } from "../../shared/api/apiClient";
@@ -14,6 +15,7 @@ import { canonical, mergeScene } from "./mergeScene";
 export interface BoardView {
   loading: boolean;
   board?: BoardState;
+  tabs?: Array<BoardTab>;
   scene?: BoardScene;
   recovery?: BoardScene;
   instruction: string;
@@ -61,15 +63,25 @@ export class BoardController {
   private loadingLatest = false;
   private key: string;
   readonly pane: string;
+  readonly selectedId?: string;
   readonly target: BoardTarget;
   private api: typeof boardApi;
   private store: DraftStore;
-  constructor(pane: string, target: BoardTarget, api = boardApi, store: DraftStore = draftStore) {
+  constructor(
+    pane: string,
+    target: BoardTarget,
+    api = boardApi,
+    store: DraftStore = draftStore,
+    selectedId?: string,
+  ) {
+    this.selectedId = selectedId;
     this.api = api;
     this.store = store;
     this.pane = pane;
     this.target = target;
-    this.key = JSON.stringify([pane, target.sessionId]);
+    this.key = JSON.stringify(
+      selectedId ? [pane, target.sessionId, selectedId] : [pane, target.sessionId],
+    );
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -145,6 +157,7 @@ export class BoardController {
             error: "Whiteboard disconnected. You can keep drawing; sharing is paused.",
           });
         },
+        this.selectedId,
       );
     } catch (error) {
       this.patch({ connected: false, error: message(error) });
@@ -159,6 +172,9 @@ export class BoardController {
       this.closeEvents?.();
       this.closeEvents = undefined;
       return;
+    }
+    if (event.tabs) {
+      this.patch({ tabs: event.tabs });
     }
     if (
       !this.state.connected ||
@@ -222,6 +238,15 @@ export class BoardController {
     });
     this.persist();
   }
+  private open() {
+    return this.api.open(this.pane, this.target, this.abort.signal, this.selectedId);
+  }
+  createTab() {
+    return this.api.createTab(this.pane, this.target, this.abort.signal);
+  }
+  renameTab(id: string, title: string) {
+    return this.api.renameTab(this.pane, this.target, id, title, this.abort.signal);
+  }
   async refresh() {
     if (this.pendingRead) {
       return this.pendingRead;
@@ -235,7 +260,7 @@ export class BoardController {
         return;
       }
       try {
-        const board = await this.api.open(this.pane, this.target, this.abort.signal);
+        const board = await this.open();
         if (this.disposed) {
           return;
         }
@@ -434,7 +459,7 @@ export class BoardController {
             if (++reconciliations > 3) {
               throw new Error("Board keeps changing; review before saving again", { cause: error });
             }
-            const latest = await this.api.open(this.pane, this.target, this.abort.signal);
+            const latest = await this.open();
             if (this.disposed) {
               return;
             }
@@ -518,7 +543,7 @@ export class BoardController {
       // Retain a downloadable recovery copy before any explicit replacement.
       this.patch({ recovery: this.state.scene });
       await this.keepLocal();
-      const board = await this.api.open(this.pane, this.target, this.abort.signal);
+      const board = await this.open();
       if (this.disposed) {
         return;
       }

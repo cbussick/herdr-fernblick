@@ -1,6 +1,12 @@
 # Conversation whiteboard
 
-One persistent board belongs to each Pi conversation, not a browser mode. It is created lazily by opening it or by agent tool use. The existing Pi extension provides the same tools for terminal input, normal Fernblick chat and this board panel.
+Each Pi conversation owns an ordered set of up to 32 whiteboards. Its original board is the first tab (Overview); its ID, drawings, snapshots and browser draft key do not change. Additional blank scenes are materialized on first open. Titles can change, but board IDs do not. The existing Pi extension provides the same tools for terminal input, normal Fernblick chat and this board panel.
+
+## Board selection
+
+The tab strip changes the canvas, not the chat. **+** opens a new board; the selected tab’s chevron opens its **Rename** menu. Double-clicking the selected tab name also starts renaming. Tabs support arrow keys, Home and End. Switching flushes edits first and does not revoke Pi's access. Each extra board has its own draft, controller and revision. The selected board's event stream carries directory updates, including agent-created tabs; these never switch the user's view.
+
+A panel prompt grants the specific board ID captured at Send. For an explicit name, Pi lists titles and IDs with `board_list`, then passes a stable `boardId` to `board_read` or `board_apply`. `board_create` returns the new ID and a viewing link. `board_rename({ boardId, title })` changes only the tab title and notifies open browsers; its ID, drawing and selection stay the same. A terminal request has no implicit target when several boards exist. The backend checks membership in the validated conversation and keeps read observations board-specific. Revocation still ends the scope, including access to siblings. Upgrade the backend and reload Pi for the new tools.
 
 ## Ownership and layout
 

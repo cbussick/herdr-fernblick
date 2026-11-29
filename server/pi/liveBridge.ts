@@ -38,7 +38,7 @@ import type {
   BoardRequest,
 } from "../../packages/pi-live-chat/boardProtocol.js";
 import type { BoardImageQuality } from "../../packages/pi-live-chat/boardImageExport.js";
-import { BoardStore } from "../boards/storage.js";
+import type { BoardStore } from "../boards/storage.js";
 import type { TreePageRequest } from "../../packages/pi-live-chat/treeProtocol.js";
 
 export function boardSessionKey(snapshot: Snapshot) {
@@ -282,11 +282,15 @@ export class LiveBridge {
         throw new LiveChatError(403, "Whiteboard request ended or was revoked; send a new request");
       }
       let data:
+        | { count: number; boards: Awaited<ReturnType<BoardStore["listTabs"]>> }
         | { expiresAt: number | null; grant?: BoardGrant }
         | { revoked: boolean }
         | { url: string };
       if (request.action === "begin" && run) {
         data = { expiresAt: run.expiresAt };
+      } else if (request.action === "list") {
+        const tabs = await boards.listTabs(boardSessionKey(snapshot), validate);
+        data = { count: tabs.length, boards: tabs };
       } else if (request.action === "end") {
         data = { revoked: true };
       } else {
@@ -326,6 +330,7 @@ export class LiveBridge {
               "edit",
               state.revision,
               run.expiresAt === null ? "connection" : "request",
+              { key: boardSessionKey(snapshot), pinned: false },
             );
             await boards.handle(
               {
@@ -389,7 +394,7 @@ export class LiveBridge {
         (peer.boardRun &&
           (peer.boardRun.revoked ||
             (peer.boardRun.expiresAt !== null && peer.boardRun.expiresAt <= Date.now()))) ||
-        BoardStore.idFor(boardSessionKey(peer.snapshot)) !== request.boardId
+        peer.boardGrant.boardId !== request.boardId
       ) {
         throw new LiveChatError(403, "Board access is not authorized for this request");
       }
@@ -398,10 +403,30 @@ export class LiveBridge {
       validate();
       const check = await this.validateBoardPeer(peer, request.target, validate);
       const boards = this.boards;
-      if (!boards) {
+      if (!boards || !peer.snapshot) {
         throw new LiveChatError(403, "Board access is not authorized for this request");
       }
-      const data = await boards.handle(request, check, this.boardRenderer);
+      await boards.ownedKey(boardSessionKey(peer.snapshot), request.boardId, check);
+      const result = await boards.handle(request, check, this.boardRenderer);
+      let data: typeof result | { id: string; title: string; url: string } = result;
+      if (
+        request.action === "create" &&
+        result &&
+        "id" in result &&
+        typeof result.id === "string"
+      ) {
+        const base = process.env.FERNBLICK_PUBLIC_URL;
+        const path = `/sessions/${encodeURIComponent(request.target.sessionId)}/whiteboard?boardId=${result.id}`;
+        const origin = base && URL.canParse(base) ? new URL(base) : null;
+        const url =
+          origin &&
+          ["http:", "https:"].includes(origin.protocol) &&
+          !origin.username &&
+          !origin.password
+            ? new URL(path, origin).href
+            : path;
+        data = { ...result, url };
+      }
       await this.validateBoardPeer(peer, request.target, check);
       check();
       writeFrame(peer.socket, {
