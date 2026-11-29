@@ -33,6 +33,12 @@ try {
   }
   browser = await chromium.launchPersistentContext(profile, launchOptions);
   const context = browser;
+  // A first-visit page doesn't get a controller until navigation. Keep it open while
+  // a second, controlled window holds a draft across the update.
+  const other = await context.newPage();
+  await other.goto(base);
+  await other.evaluate(() => navigator.serviceWorker.ready);
+  assert.equal(await other.evaluate(() => !!navigator.serviceWorker.controller), false);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -68,13 +74,15 @@ try {
   await page.getByRole("button", { name: "Open create menu", exact: true }).click();
   await page.getByRole("button", { name: /New Workspace/i }).click();
   await page.locator("#new-workspace-label").fill("Unsent workspace draft");
-  const other = await context.newPage();
-  await other.goto(base);
-  await other.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await other.getByRole("button", { name: "Open settings" }).click();
   await appendFile(join(directory, "sw.js"), "\n// synthetic second release\n");
   await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
   await page.getByRole("button", { name: "Refresh app", exact: true }).waitFor();
-  await other.getByRole("button", { name: "Refresh app", exact: true }).waitFor();
+  await other.getByRole("button", { name: "Check for updates" }).click();
+  const otherRefresh = other
+    .getByRole("dialog")
+    .getByRole("button", { name: "Refresh app", exact: true });
+  await otherRefresh.waitFor();
   assert.equal(await page.locator("#new-workspace-label").inputValue(), "Unsent workspace draft");
 
   // A native dialog makes the update notice inert: finish/cancel editing first.
@@ -84,10 +92,8 @@ try {
   await page.getByRole("button", { name: "Open create menu", exact: true }).click();
   await page.getByRole("button", { name: /New Workspace/i }).click();
   await page.locator("#new-workspace-label").fill("Keep this draft across another window's update");
-  await Promise.all([
-    other.waitForEvent("load"),
-    other.getByRole("button", { name: "Refresh app", exact: true }).click(),
-  ]);
+  await Promise.all([other.waitForEvent("load"), otherRefresh.click()]);
+  await other.waitForFunction(() => !!navigator.serviceWorker.controller);
   assert.equal(
     await page.locator("#new-workspace-label").inputValue(),
     "Keep this draft across another window's update",

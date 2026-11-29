@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { watchForAppUpdates } from "./appUpdates";
 
+function waitingWorker(postMessage = vi.fn()) {
+  return Object.assign(new EventTarget(), { state: "installed", postMessage });
+}
 let serviceWorker: EventTarget & { register: ReturnType<typeof vi.fn>; controller: object | null };
 let registration: EventTarget & {
-  waiting: { postMessage: ReturnType<typeof vi.fn> } | null;
+  active: ReturnType<typeof waitingWorker> | null;
+  waiting: ReturnType<typeof waitingWorker> | null;
   installing: (EventTarget & { state: string }) | null;
   update: ReturnType<typeof vi.fn>;
 };
@@ -20,6 +24,7 @@ let navigatorMock: NavigatorFixture;
 beforeEach(() => {
   vi.useFakeTimers();
   registration = Object.assign(new EventTarget(), {
+    active: null,
     waiting: null,
     installing: null,
     update: vi.fn().mockResolvedValue(undefined),
@@ -48,7 +53,7 @@ async function start() {
 }
 
 it("registers only its own root worker without activating or reloading a waiting update", async () => {
-  registration.waiting = { postMessage: vi.fn() };
+  registration.waiting = waitingWorker();
   await start();
   expect(serviceWorker.register).toHaveBeenCalledWith("/sw.js", {
     scope: "/",
@@ -60,13 +65,44 @@ it("registers only its own root worker without activating or reloading a waiting
 });
 
 it("reloads only after this window explicitly accepts and the worker activates", async () => {
-  registration.waiting = { postMessage: vi.fn() };
+  registration.waiting = waitingWorker();
   await start();
   const applied = updater.apply();
   expect(registration.waiting.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
   expect(windowEvents.location.reload).not.toHaveBeenCalled();
   serviceWorker.dispatchEvent(new Event("controllerchange"));
   await applied;
+  expect(windowEvents.location.reload).toHaveBeenCalledOnce();
+});
+
+it("reloads an accepting uncontrolled page on worker activation without controllerchange", async () => {
+  serviceWorker.controller = null;
+  const next = waitingWorker();
+  registration.waiting = next;
+  await start();
+  const applied = updater.apply();
+  registration.waiting = null;
+  registration.active = next;
+  next.state = "activating";
+  next.dispatchEvent(new Event("statechange"));
+  expect(windowEvents.location.reload).not.toHaveBeenCalled();
+  next.state = "activated";
+  next.dispatchEvent(new Event("statechange"));
+  expect(windowEvents.location.reload).toHaveBeenCalledOnce();
+  await applied;
+});
+
+it("lets an uncontrolled page accept a known update that already activated, without an automatic reload", async () => {
+  serviceWorker.controller = null;
+  const next = waitingWorker();
+  registration.waiting = next;
+  await start();
+  registration.waiting = null;
+  registration.active = next;
+  next.state = "activated";
+  expect(await updater.checkNow()).toBe(true);
+  expect(windowEvents.location.reload).not.toHaveBeenCalled();
+  await updater.apply();
   expect(windowEvents.location.reload).toHaveBeenCalledOnce();
 });
 
@@ -110,21 +146,24 @@ it("checks on foreground/reconnect and polls only while visible and online", asy
 });
 
 it("allows retry when activation times out and never unregisters or clears storage", async () => {
-  registration.waiting = { postMessage: vi.fn() };
+  registration.waiting = waitingWorker();
   await start();
   const result = expect(updater.apply()).rejects.toThrow("could not be applied");
   await vi.advanceTimersByTimeAsync(15_000);
   await result;
+  serviceWorker.controller = null;
+  registration.waiting.state = "activated";
+  registration.waiting.dispatchEvent(new Event("statechange"));
   serviceWorker.dispatchEvent(new Event("controllerchange"));
   expect(windowEvents.location.reload).not.toHaveBeenCalled();
 });
 
 it("does not reload later if requesting activation throws", async () => {
-  registration.waiting = {
-    postMessage: vi.fn(() => {
+  registration.waiting = waitingWorker(
+    vi.fn(() => {
       throw new Error("Worker unavailable");
     }),
-  };
+  );
   await start();
   await expect(updater.apply()).rejects.toThrow("Worker unavailable");
   serviceWorker.dispatchEvent(new Event("controllerchange"));
@@ -140,7 +179,7 @@ it("cleans up listeners and ignores registration completing after unmount", asyn
   );
   updater = watchForAppUpdates(onAvailable);
   updater.dispose();
-  registration.waiting = { postMessage: vi.fn() };
+  registration.waiting = waitingWorker();
   complete(registration);
   await Promise.resolve();
   serviceWorker.dispatchEvent(new Event("controllerchange"));
@@ -153,7 +192,7 @@ it("cleans up listeners and ignores registration completing after unmount", asyn
 it("manual checks rediscover a waiting worker even after a banner is dismissed", async () => {
   await start();
   onAvailable.mockClear();
-  registration.waiting = { postMessage: vi.fn() };
+  registration.waiting = waitingWorker();
   expect(await updater.checkNow()).toBe(true);
   expect(onAvailable).toHaveBeenCalledOnce();
   expect(registration.waiting.postMessage).not.toHaveBeenCalled();
@@ -182,7 +221,7 @@ it("waits for a downloading worker before declaring the update ready", async () 
   await Promise.resolve();
   await Promise.resolve();
   expect(completed).toBe(false);
-  registration.waiting = { postMessage: vi.fn() };
+  registration.waiting = waitingWorker();
   worker.state = "installed";
   worker.dispatchEvent(new Event("statechange"));
   expect(await checked).toBe(true);

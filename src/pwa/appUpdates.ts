@@ -4,17 +4,25 @@ export function watchForAppUpdates(onAvailable: () => void) {
   let registration: ServiceWorkerRegistration | undefined;
   let disposed = false;
   let controllerChanged = false;
-  let applying = false;
-  let finish: (() => void) | undefined;
-  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let offered: ServiceWorker | null = null;
+  let pending: { activate: () => void; cancel: () => void } | undefined;
+  // Without clients.claim(), a first-visit page can outlive a worker update without
+  // ever receiving controllerchange. Keep the exact update, not just a ready flag.
+  const applicableWorker = () => {
+    if (registration?.waiting) {
+      offered = registration.waiting;
+      return offered;
+    }
+    return !serviceWorker.controller && offered && offered === registration?.active
+      ? offered
+      : null;
+  };
   const cleanups: Array<() => void> = [];
 
   const controllerChange = () => {
     controllerChanged = true;
-    if (applying) {
-      clearTimeout(timeout);
-      finish?.();
-      window.location.reload();
+    if (pending) {
+      pending.activate();
     } else {
       onAvailable();
     }
@@ -40,18 +48,15 @@ export function watchForAppUpdates(onAvailable: () => void) {
         return;
       }
       registration = value;
-      const notifyWaiting = () => {
-        if (registration?.waiting) {
-          onAvailable();
-        }
-      };
       const watchInstalling = () => {
         const worker = value.installing;
         if (!worker) {
           return;
         }
+        const replacing = !!value.active;
         const stateChange = () => {
-          if (worker.state === "installed" && serviceWorker.controller) {
+          if (worker.state === "installed" && (replacing || serviceWorker.controller)) {
+            offered = worker;
             onAvailable();
           }
         };
@@ -60,7 +65,9 @@ export function watchForAppUpdates(onAvailable: () => void) {
       };
       value.addEventListener("updatefound", watchInstalling);
       cleanups.push(() => value.removeEventListener("updatefound", watchInstalling));
-      notifyWaiting();
+      if (applicableWorker()) {
+        onAvailable();
+      }
       watchInstalling();
       check();
     })
@@ -107,7 +114,7 @@ export function watchForAppUpdates(onAvailable: () => void) {
           changed();
         });
       }
-      const available = Boolean(registration.waiting || controllerChanged);
+      const available = Boolean(applicableWorker() || controllerChanged);
       if (available) {
         onAvailable();
       }
@@ -121,33 +128,57 @@ export function watchForAppUpdates(onAvailable: () => void) {
         window.location.reload();
         return;
       }
-      const waiting = registration?.waiting;
-      if (!waiting) {
+      const worker = applicableWorker();
+      if (!worker) {
         throw new Error("The update is not ready. Try again shortly.");
       }
-      applying = true;
       await new Promise<void>((resolve, reject) => {
-        finish = resolve;
-        timeout = setTimeout(() => {
-          applying = false;
-          finish = undefined;
-          reject(new Error("The update could not be applied. Try again."));
-        }, 15_000);
-        try {
-          waiting.postMessage({ type: "SKIP_WAITING" });
-        } catch (error) {
-          clearTimeout(timeout);
-          applying = false;
-          finish = undefined;
+        const cleanup = () => {
+          clearTimeout(timer);
+          worker.removeEventListener("statechange", changed);
+          pending = undefined;
+        };
+        const activate = () => {
+          cleanup();
+          resolve();
+          window.location.reload();
+        };
+        const fail = (error: unknown) => {
+          cleanup();
           reject(error);
+        };
+        const changed = () => {
+          if (!serviceWorker.controller && worker.state === "activated") {
+            activate();
+          } else if (worker.state === "redundant") {
+            fail(new Error("The update was replaced. Check for updates again."));
+          }
+        };
+        const timer = setTimeout(
+          () => fail(new Error("The update could not be applied. Try again.")),
+          15_000,
+        );
+        pending = {
+          activate,
+          cancel: () => {
+            cleanup();
+            resolve();
+          },
+        };
+        worker.addEventListener("statechange", changed);
+        try {
+          if (registration?.waiting === worker) {
+            worker.postMessage({ type: "SKIP_WAITING" });
+          }
+          changed();
+        } catch (error) {
+          fail(error);
         }
       });
     },
     dispose() {
       disposed = true;
-      applying = false;
-      clearTimeout(timeout);
-      finish?.();
+      pending?.cancel();
       clearInterval(interval);
       cleanups.forEach((cleanup) => cleanup());
       serviceWorker.removeEventListener("controllerchange", controllerChange);
