@@ -286,14 +286,14 @@ try {
         await whiteboard
           .getByRole("button", { name: "Collapse conversation", exact: true })
           .click();
-        const fit = whiteboard.getByRole("button", { name: "Fit drawing", exact: true });
+        const fit = whiteboard.getByRole("button", { name: "Fit View", exact: true });
         const map = whiteboard.getByTestId("board-minimap");
         if (await map.isVisible()) {
           const m = await map.boundingBox(),
             f = await fit.boundingBox();
           assert(
             Math.abs(m.x - f.x - f.width - 12) < 2 && Math.abs(m.y + m.height - f.y - f.height) < 2,
-            `Fit drawing is bottom-aligned 12px left of minimap: ${JSON.stringify({ m, f, css: await map.evaluate((el) => ({ position: getComputedStyle(el).position, bottom: getComputedStyle(el).bottom, margin: getComputedStyle(el).margin })) })}`,
+            `Zoom/fit controls are bottom-aligned 12px left of minimap: ${JSON.stringify({ m, f, css: await map.evaluate((el) => ({ position: getComputedStyle(el).position, bottom: getComputedStyle(el).bottom, margin: getComputedStyle(el).margin })) })}`,
           );
         }
         const add = whiteboard.getByRole("button", { name: "Add a component", exact: true });

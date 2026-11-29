@@ -199,7 +199,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
           JSON.stringify(scene),
         );
         await page.getByRole("button", { name: "Pan", exact: true }).click();
-        await page.getByRole("button", { name: "Fit drawing", exact: true }).click();
+        await page.getByRole("button", { name: "Fit View", exact: true }).click();
         await page.evaluate(() => document.fonts.ready);
         const vp = page.locator(".react-flow__viewport");
         const camera = () =>
@@ -291,7 +291,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
       );
       const card = page.getByTestId("component-anchor");
       await card.waitFor();
-      await page.getByRole("button", { name: "Fit drawing", exact: true }).click();
+      await page.getByRole("button", { name: "Fit View", exact: true }).click();
       await page.getByRole("button", { name: tool, exact: true }).click();
       if (tool === "Select") {
         await page.keyboard.down("Space");
@@ -375,6 +375,34 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
       }
     },
   );
+
+  it("groups zoom and fit beside the minimap and keeps them reachable without the map", async () => {
+    await loadEditor();
+    const nav = page.getByRole("group", { name: "Canvas navigation" });
+    const map = page.getByTestId("board-minimap");
+    const fit = nav.getByRole("button", { name: "Fit View" });
+    const zoomIn = nav.getByRole("button", { name: "Zoom In" });
+    const zoomOut = nav.getByRole("button", { name: "Zoom Out" });
+    const desktopMap = (await map.boundingBox())!,
+      icons = (await fit.boundingBox())!;
+    expect(desktopMap.x - (icons.x + icons.width)).toBeCloseTo(12, 0);
+    expect(desktopMap.y + desktopMap.height).toBeCloseTo(icons.y + icons.height, 0);
+    expect(await page.getByRole("button", { name: /^fit/i }).count()).toBe(1);
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect(await map.isVisible()).toBe(false);
+      const canvas = (await page.getByTestId("canvas").boundingBox())!,
+        button = (await fit.boundingBox())!;
+      expect(canvas.x + canvas.width - button.x - button.width).toBeCloseTo(15, 0);
+      await page.getByRole("button", { name: "Draw", exact: true }).click();
+      await zoomIn.click();
+      await zoomOut.click();
+      await fit.click();
+      expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(0);
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 900 });
+    }
+  });
 
   it("keeps the minimap live, pannable and zoomable without publishing camera changes", async () => {
     await loadEditor();
@@ -900,7 +928,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
       empty,
     );
     await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
-    await page.getByRole("button", { name: "Fit drawing", exact: true }).click();
+    await page.getByRole("button", { name: "Fit View", exact: true }).click();
     const source = page.getByTestId("component-source"),
       target = page.getByTestId("component-target");
     const box = async (loc: typeof source) => {
@@ -989,7 +1017,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
         (raw) => window.flowTest.setScene(JSON.parse(raw)),
         JSON.stringify(scene),
       );
-      await touch.getByRole("button", { name: "Fit drawing", exact: true }).tap();
+      await touch.getByRole("button", { name: "Fit View", exact: true }).tap();
       const card = touch.getByTestId("component-card");
       const visible = card.locator("[data-handleid]:visible");
       expect(await visible.count()).toBe(0);
