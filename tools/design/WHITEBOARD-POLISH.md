@@ -7,7 +7,7 @@ Design reference: `screen-gallery` proposal, including the left-aligned conversa
 
 - Shared whiteboard header with editor-owned actions rendered into a header slot.
 - Searchable Add component dialog at all sizes; action follows color/size, separate from drawing modes.
-- Fit drawing and minimap share a bottom-aligned navigation group with 12px spacing.
+- The zoom and fit icons share a bottom-aligned navigation group with the minimap, with 12px spacing.
 - White conversation bar, left-aligned 44px panel toggle, no idle Reply ready label.
   Working/errors and recovery actions remain visible.
 - Initial read/editor initialization shows Scout + Loading whiteboard; edits are blocked,

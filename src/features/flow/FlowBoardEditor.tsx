@@ -882,6 +882,7 @@ function Playground(props: BoardEditorProps) {
                 panActivationKeyCode="Space"
                 zoomOnDoubleClick={tool === "select" || tool === "pan"}
                 elevateNodesOnSelect={false}
+                attributionPosition="bottom-left"
                 proOptions={{ hideAttribution: false }}
               >
                 {panCamera.backdrop}
@@ -908,16 +909,17 @@ function Playground(props: BoardEditorProps) {
                     onMessage={setMessage}
                   />
                 )}
-                <Controls showInteractive={false} />
-                <Panel position="bottom-right" className={styles["canvas-navigation"]}>
-                  <button
-                    type="button"
-                    className={styles["fit-drawing"]}
-                    disabled={locked}
-                    onClick={() => void flow.fitView({ padding: 0.18 })}
-                  >
-                    Fit drawing
-                  </button>
+                <Panel
+                  position="bottom-right"
+                  className={styles["canvas-navigation"]}
+                  role="group"
+                  aria-label="Canvas navigation"
+                >
+                  <Controls
+                    className={styles["viewport-controls"]}
+                    showInteractive={false}
+                    fitViewOptions={fitOptions}
+                  />
                   <BoardMiniMap />
                 </Panel>
               </ReactFlow>

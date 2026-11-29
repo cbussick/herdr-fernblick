@@ -721,10 +721,6 @@
   pointer-events: auto;
 }
 
-.canvas :global(.react-flow__controls) {
-  z-index: 8;
-}
-
 .placement-layer {
   position: absolute;
   inset: 0;
@@ -926,31 +922,33 @@
   max-width: 170px;
 }
 
-.canvas-navigation {
+.canvas .canvas-navigation {
   display: flex;
   align-items: flex-end;
   gap: 12px;
+  z-index: 8;
+  pointer-events: none;
 }
 
-.fit-drawing {
-  min-height: 44px;
-  padding: 8px 14px;
-  border: 1px solid #bfd7e8;
-  border-radius: 9px;
-  background: #fff;
-  color: #17374f;
-  font-weight: 650;
-}
-
-.canvas .canvas-navigation .minimap {
-  position: relative;
+.canvas-navigation .viewport-controls {
+  position: static;
   margin: 0;
-  right: auto;
+  pointer-events: auto;
+}
+
+.minimap {
+  pointer-events: auto;
   border: 1px solid #dce3ed;
   border-radius: 10px;
   overflow: hidden;
   background: white;
-  bottom: auto;
+}
+
+@media (pointer: coarse) {
+  .viewport-controls button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .minimap canvas {

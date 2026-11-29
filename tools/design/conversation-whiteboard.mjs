@@ -222,7 +222,7 @@ try {
         const dialog = page.getByTestId("whiteboard");
         await dialog.waitFor();
         await dialog.getByTestId("flow-board-editor").waitFor();
-        await dialog.getByRole("button", { name: "Fit drawing", exact: true }).click();
+        await dialog.getByRole("button", { name: "Fit View", exact: true }).click();
         assert.equal(await dialog.getByRole("button", { name: "Export", exact: true }).count(), 0);
         await dialog.getByRole("button", { name: "Download", exact: true }).click();
         const downloads = page.getByRole("menu", { name: "Download board", exact: true });
