@@ -438,6 +438,94 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     expect(await page.evaluate(() => window.flowTest.changes)).toEqual([]);
     expect(await page.evaluate(() => window.flowTest.errors)).toEqual([]);
   });
+  it("writes plain multiline text on canvas and edits it as one undoable primitive", async () => {
+    await loadEditor();
+    await page.getByRole("button", { name: "Add a component", exact: true }).click();
+    await page.getByLabel("Find a component").fill("heading");
+    await page.getByRole("button", { name: "Add Text", exact: true }).click();
+    const input = page.getByRole("textbox", { name: "Board text" });
+    expect(await input.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.type("Plan");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Next steps");
+    expect(await page.evaluate(() => window.flowTest.changes)).toHaveLength(0);
+    await input.press("Control+Enter");
+    const label = page.getByRole("img", { name: "Plan Next steps" });
+    await label.waitFor();
+    const original = await page.evaluate(() => window.flowTest.changes.at(-1)?.elements[0]);
+    expect(original).toMatchObject({
+      type: "primitive",
+      kind: "text",
+      props: { text: "Plan\nNext steps" },
+    });
+    await label.dblclick();
+    await input.fill("Discard me");
+    await input.press("Escape");
+    expect(await label.isVisible()).toBe(true);
+    expect(await page.evaluate(() => window.flowTest.changes)).toHaveLength(1);
+    await label.dblclick();
+    await input.fill("Edited");
+    await page.getByTestId("canvas").click({ position: { x: 80, y: 220 } });
+    expect(await page.evaluate(() => window.flowTest.changes.at(-1)?.elements[0])).toMatchObject({
+      id: original?.id,
+      version: 2,
+      props: { text: "Edited" },
+    });
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await label.waitFor();
+    expect(await page.evaluate(() => window.flowTest.errors)).toEqual([]);
+  });
+
+  it("edits imported normalized text without changing its geometry or styling", async () => {
+    await loadEditor();
+    const props = { ...defaultPrimitiveProps(), text: "Existing", fontSize: 23, fill: "#226688" };
+    const element = {
+      id: "old-text",
+      type: "primitive",
+      kind: "text",
+      x: 150,
+      y: 200,
+      width: 240,
+      height: 100,
+      version: 1,
+      props,
+    };
+    await page.evaluate(
+      (raw) => window.flowTest.setScene(JSON.parse(raw)),
+      JSON.stringify({ ...empty, elements: [element] }),
+    );
+    await page.getByRole("img", { name: "Existing" }).dblclick();
+    const input = page.getByRole("textbox", { name: "Board text" });
+    await input.fill("New label");
+    await input.press("Control+Enter");
+    expect(await page.evaluate(() => window.flowTest.changes.at(-1)?.elements[0])).toEqual({
+      ...element,
+      version: 2,
+      props: { ...props, text: "New label" },
+    });
+  });
+
+  it("discards unsaved text when blank, locked, or replaced by another generation", async () => {
+    await loadEditor();
+    const add = async () => {
+      await page.getByRole("button", { name: "Add a component", exact: true }).click();
+      await page.getByRole("button", { name: "Add Text", exact: true }).click();
+    };
+    const input = page.getByRole("textbox", { name: "Board text" });
+    await add();
+    await input.press("Control+Enter");
+    await add();
+    await input.fill("Unpublished draft");
+    await page.evaluate(() => window.flowTest.setLocked(true));
+    await input.waitFor({ state: "detached" });
+    await page.evaluate(() => window.flowTest.setLocked(false));
+    await add();
+    await input.fill("Obsolete draft");
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(empty));
+    await input.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.flowTest.changes)).toHaveLength(0);
+  });
+
   it("returns from a new component to the picker without changing the board", async () => {
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
