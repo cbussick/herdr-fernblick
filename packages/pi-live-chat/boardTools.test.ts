@@ -111,6 +111,7 @@ it("keeps connected tools available across long idle periods and settlement with
     "board_apply",
     "board_list",
     "board_create",
+    "board_rename",
   ]);
   expect(t.frames.map((f) => f.action)).toEqual(["begin"]);
   t.tools.settled();
@@ -157,6 +158,31 @@ it("discovers without opening a scene and sends explicit board IDs separately fr
   });
   t.reply(undefined, { revision: 0, elements: [] });
   await reading;
+});
+
+it("renames only an explicitly identified board with a valid title", async () => {
+  const t = setup();
+  await t.activate();
+  const boardId = "b".repeat(64);
+  for (const params of [
+    { title: "Design" },
+    { boardId: "Design", title: "New" },
+    { boardId, title: " " },
+    { boardId, title: "a".repeat(81) },
+  ]) {
+    await expect(t.run("board_rename", params)).rejects.toThrow();
+  }
+  expect(t.frames.map((frame) => frame.action)).toEqual(["activate"]);
+  const rename = t.run("board_rename", { boardId, title: " Design notes " });
+  expect(t.frames.at(-1)).toMatchObject({
+    action: "rename",
+    boardId: t.grant.boardId,
+    selectedBoardId: boardId,
+    title: "Design notes",
+  });
+  const result = { id: boardId, title: "Design notes" };
+  t.reply(undefined, result);
+  expect((await rename).content).toEqual([{ type: "text", text: JSON.stringify(result) }]);
 });
 
 it("does not expire ordinary access during slow preflight compaction or a long running task", async () => {
@@ -465,7 +491,7 @@ const apply = () => ({
 
 it("registers hidden/default-inactive tools and a hook without new input cannot grant access", async () => {
   const t = setup();
-  expect(t.pi.registerTool).toHaveBeenCalledTimes(5);
+  expect(t.pi.registerTool).toHaveBeenCalledTimes(6);
   await expect(t.run("board_components")).rejects.toThrow("No active");
   for (const tool of t.definitions.values()) {
     expect(tool).toMatchObject({ exposure: "hidden", defaultActive: false });
@@ -533,6 +559,7 @@ it("awaits activation, preserves unrelated tools, and keeps grant tokens out of 
     "board_apply",
     "board_list",
     "board_create",
+    "board_rename",
   ]);
   for (const tool of t.definitions.values()) {
     expect(tool).toMatchObject({ defaultActive: false, exposure: "direct" });
@@ -559,6 +586,10 @@ it("read-only grants expose both read tools and reject even direct invocation of
   expect(t.pi.getActiveTools()).toContain("board_read");
   expect(t.pi.getActiveTools()).not.toContain("board_apply");
   expect(t.definitions.get("board_components")?.exposure).toBe("direct");
+  expect(t.definitions.get("board_rename")?.exposure).toBe("hidden");
+  await expect(t.run("board_rename", { boardId: t.grant.boardId, title: "New" })).rejects.toThrow(
+    "read-only",
+  );
   const catalog = t.run("board_components");
   expect(t.frames.at(-1)?.action).toBe("catalog");
   t.reply(undefined, { engine: "react-flow", components: [], propsSchema: {}, guidance: [] });

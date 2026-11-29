@@ -152,6 +152,36 @@ it("never borrows observations or operation receipts from another tab", async ()
   expect((await store.read(tab.id)).scene).toEqual(scene);
 });
 
+it("requires collection edit access and never treats a missing rename target as create", async () => {
+  const key = "session-key";
+  const rename = { selectedBoardId: boardId, title: "New" };
+  const standalone = await active("edit");
+  await expect(store.handle(request(standalone, "rename", rename), validate)).rejects.toMatchObject(
+    { status: 403 },
+  );
+  for (const mode of ["read", "edit"] as const) {
+    const grant = store.grant(boardId, owner, mode, 0, "request", { key, pinned: true });
+    await store.handle(request(grant, "activate"), validate);
+    if (mode === "read") {
+      await expect(store.handle(request(grant, "rename", rename), validate)).rejects.toThrow(
+        "read-only",
+      );
+    } else {
+      await expect(
+        store.handle(request(grant, "rename", { title: "New" }), validate),
+      ).rejects.toThrow();
+      await expect(
+        store.handle(request(grant, "rename", { ...rename, title: " " }), validate),
+      ).rejects.toThrow();
+    }
+    store.revoke(grant.grantId);
+    await expect(store.handle(request(grant, "rename", rename), validate)).rejects.toMatchObject({
+      status: 403,
+    });
+  }
+  expect((await store.listTabs(key)).map((t) => t.title)).toEqual(["Overview"]);
+});
+
 it("serves an authorized catalog with read-only grants", async () => {
   const grant = await active("read");
   const result = await store.handle(request(grant, "catalog"), validate);

@@ -46,6 +46,7 @@ const names = new Set([
   "board_apply",
   "board_list",
   "board_create",
+  "board_rename",
 ]);
 const catalogParameters = z.object({}).strict();
 const readParameters = boardRequestSchema
@@ -58,6 +59,7 @@ const applyParameters = boardRequestSchema
   .extend({ boardId: boardIdSchema.optional() })
   .strict();
 const createParameters = z.object({ title: boardTitleSchema }).strict();
+const renameParameters = createParameters.extend({ boardId: boardIdSchema });
 const MAX_RESULT_BYTES = 512 * 1024;
 
 export interface BoardConnection {
@@ -202,12 +204,23 @@ export class BoardTools {
         execute: (_id, params, signal, _update, ctx) =>
           this.execute("create", createParameters.parse(params), signal, ctx, authorizedScope),
       },
+      {
+        name: "board_rename",
+        label: "Rename whiteboard",
+        description:
+          "Rename a board in this conversation without changing its ID, drawing or selection. Use the board ID attached to the message or returned by board_list or board_create. If the target is ambiguous, ask which board. After an uncertain outcome, use board_list to check the title before acting again.",
+        parameters: z.toJSONSchema(renameParameters),
+        executionMode: "sequential",
+        execute: async (_id, params, signal, _update, ctx) => {
+          const { boardId: selectedBoardId, title } = renameParameters.parse(params);
+          return this.execute("rename", { selectedBoardId, title }, signal, ctx, authorizedScope);
+        },
+      },
     ];
     for (const definition of definitions) {
       const enabled =
-        mode !== undefined &&
-        (!["board_apply", "board_create", "board_list"].includes(definition.name) ||
-          mode === "edit");
+        mode === "edit" ||
+        (mode === "read" && ["board_read", "board_components"].includes(definition.name));
       this.pi.registerTool({
         ...definition,
         defaultActive: false,
@@ -763,7 +776,7 @@ export class BoardTools {
   }
 
   private async execute(
-    action: "read" | "catalog" | "apply" | "list" | "create",
+    action: "read" | "catalog" | "apply" | "list" | "create" | "rename",
     fields: Partial<BoardRequest>,
     signal: AbortSignal | undefined,
     ctx: BoardToolContext,
@@ -777,7 +790,8 @@ export class BoardTools {
       this.revoke("Whiteboard request cancelled or stale");
       throw new Error("Whiteboard request cancelled or stale");
     }
-    if (["apply", "create", "list"].includes(action) && scope.grant.mode !== "edit") {
+    const needsEdit = action !== "read" && action !== "catalog";
+    if (needsEdit && scope.grant.mode !== "edit") {
       throw new Error("Whiteboard authorization is read-only");
     }
     this.watchAbort(scope, ctx.signal);
@@ -804,7 +818,7 @@ export class BoardTools {
       }
     }
     // A lazy grant may be narrower than the provisional loadout authority.
-    if (["apply", "create", "list"].includes(action) && scope.grant.mode !== "edit") {
+    if (needsEdit && scope.grant.mode !== "edit") {
       throw new Error("Whiteboard authorization is read-only");
     }
     const data = await this.rpc(scope, action, fields, signal ?? ctx.signal);

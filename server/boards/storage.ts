@@ -666,7 +666,11 @@ export class BoardStore {
         403,
         "Board grant was replaced",
       );
-      if (request.action === "apply" || request.action === "create") {
+      if (
+        request.action === "apply" ||
+        request.action === "create" ||
+        request.action === "rename"
+      ) {
         requireBoard(record.grant.mode === "edit", 403, "Board grant is read-only");
       }
     };
@@ -677,7 +681,7 @@ export class BoardStore {
     }
     let boardId = request.boardId;
     const collection = record.collection;
-    if (request.action === "list" || request.action === "create") {
+    if (request.action === "list" || request.action === "create" || request.action === "rename") {
       requireBoard(collection, 403, "Board directory access not granted");
       if (request.action === "list") {
         const boards = await this.listTabs(collection.key, check);
@@ -686,12 +690,14 @@ export class BoardStore {
       const tab = await this.changeTab(
         collection.key,
         boardTitleSchema.parse(request.title),
-        undefined,
+        request.action === "rename" ? boardIdSchema.parse(request.selectedBoardId) : undefined,
         check,
       );
       check();
-      record.activityId = tab.id;
-      this.notify(this.directoryChannel(collection.key));
+      if (request.action === "create") {
+        record.activityId = tab.id;
+        this.notify(this.directoryChannel(collection.key));
+      }
       return tab;
     }
     if (request.action === "read" || request.action === "apply") {

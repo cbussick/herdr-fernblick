@@ -298,8 +298,24 @@ it("uses the same persisted tab directory from the browser and Pi; selecting a t
   expect((await boards.read(api.id)).revision).toBe(1);
   expect((await boards.read(notes.id)).revision).toBe(1);
   expect((await post("rename", { boardId: tab.id, title: "Decisions" })).status).toBe(200);
+  const beforeRename = await boards.read(overview.id);
+  const notify = vi.fn();
+  const unsubscribe = boards.subscribeTabs(boardSessionKey(snapshot), notify);
+  expect(
+    await rpc(grant, "rename", { selectedBoardId: overview.id, title: "Architecture" }),
+  ).toMatchObject({
+    ok: true,
+    data: { id: overview.id, title: "Architecture" },
+  });
+  expect(notify).toHaveBeenCalledOnce();
+  unsubscribe();
+  expect(await boards.read(overview.id)).toEqual(beforeRename);
   const tabs = boardTabsSchema.parse(await (await post("list")).json());
-  expect(tabs.map((t) => t.title)).toEqual(["Overview", "Decisions", "API sketch"]);
+  expect(tabs.map((t) => [t.title, t.agentWorking])).toEqual([
+    ["Architecture", false],
+    ["Decisions", false],
+    ["API sketch", true],
+  ]);
   expect((await rpc(grant, "list")).data).toMatchObject({
     count: 3,
     pinnedBoardId: notes.id,
@@ -309,6 +325,7 @@ it("uses the same persisted tab directory from the browser and Pi; selecting a t
   expect((await post("", { boardId: other.id })).status).toBe(403);
   expect((await post("rename", { boardId: other.id, title: "No" })).status).toBe(403);
   expect((await rpc(grant, "read-tab", { selectedBoardId: other.id })).ok).toBe(false);
+  expect((await rpc(grant, "rename", { selectedBoardId: other.id, title: "No" })).ok).toBe(false);
   expect((await post("revoke", { boardId: api.id })).status).toBe(200);
   expect((await rpc(grant, "create", { title: "No" })).ok).toBe(false);
 });
