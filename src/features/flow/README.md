@@ -16,7 +16,9 @@
 
 `Primitives.tsx` shares explicit trusted SVG tags between the interactive node view and headless renderer. The wire contract is `type: "primitive"`, a five-value shape kind, and bounded typed `props`; operations use `drawing` to avoid overloading component props. Path commands are numeric tuples, never markup or raw path strings. `scene.ts` maps these to fixed-size, non-connectable nodes; standard React Flow selection, drag, resize, duplicate and delete preserve versions/tombstones. There is no manual drawing-props dialog or component parenting for primitives.
 
-**Add component → Text** opens a multiline field on the canvas. Click away or press Ctrl/Cmd+Enter to save; Escape discards the draft. Double-click a label to edit it again. Each save is one undo step. Picker-created labels store their natural text extent in `props.textBox` so resizing scales the glyphs proportionally. Text primitives without `textBox` keep their original normalized coordinates.
+For a new component, **Place on canvas** shows a translucent preview at the current zoom. Click or tap to place its top-left corner, or move it with the arrow keys and press Enter. Cancel or Escape discards the preview without changing the board. Editing an existing component does not move it.
+
+**Add component → Text** lets you choose a spot first, then opens a multiline field there. Click away or press Ctrl/Cmd+Enter to save; Escape discards the draft. Double-click a label to edit it again. Each save is one undo step. Picker-created labels store their natural text extent in `props.textBox` so resizing scales the glyphs proportionally. Text primitives without `textBox` keep their original normalized coordinates.
 
 ## Headless entry
 

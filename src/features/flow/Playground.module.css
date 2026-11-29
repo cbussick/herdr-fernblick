@@ -693,6 +693,49 @@
   z-index: 8;
 }
 
+.placement-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: 4; /* Above the scene, below navigation panels. */
+}
+
+.placement-surface {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  touch-action: manipulation;
+}
+
+.app .placement-surface {
+  cursor: crosshair;
+  outline-offset: -3px;
+}
+
+.placement-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.placement-hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 5px 5px 12px;
+  color: #43516a;
+  font-size: 13px;
+  border: 1px solid #dce3ed;
+  border-radius: 10px;
+  background: white;
+}
+
 .drawing-toolbar {
   position: absolute;
   z-index: 9;

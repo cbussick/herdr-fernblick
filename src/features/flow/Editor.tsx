@@ -514,7 +514,7 @@ export function ComponentEditor({
             Cancel
           </button>
           <button type="submit" className={styles["primary"]} disabled={loading}>
-            {isNew ? "Add component" : "Save changes"}
+            {isNew ? "Place on canvas" : "Save changes"}
           </button>
         </footer>
       </form>

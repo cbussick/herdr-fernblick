@@ -79,6 +79,8 @@ const loadEditor = async () => {
   await page.goto(`${origin}/src/features/flow/editor.test.html`);
   await page.waitForFunction(() => window.flowTest?.ready);
 };
+const placeOnCanvas = () =>
+  page.getByTestId("placement-surface").click({ position: { x: 64, y: 220 } });
 async function draw() {
   const box = await page.getByTestId("canvas").boundingBox();
   if (!box) {
@@ -230,6 +232,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
       );
       const card = page.getByTestId("component-anchor");
       await card.waitFor();
+      await page.getByRole("button", { name: "Fit drawing", exact: true }).click();
       await page.getByRole("button", { name: tool, exact: true }).click();
       const pane = page.locator(".react-flow__pane");
       const pose = () =>
@@ -382,7 +385,8 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     await page.getByRole("button", { name: "Add a component", exact: true }).click();
     await page.getByRole("button", { name: "Add Card", exact: true }).click();
     await page.getByLabel("Title", { exact: true }).fill("Production card");
-    await page.getByRole("button", { name: "Add component", exact: true }).click();
+    await page.getByRole("button", { name: "Place on canvas", exact: true }).click();
+    await placeOnCanvas();
     await page.waitForFunction(() => window.flowTest.changes.length === 1);
     await page.evaluate(
       () =>
@@ -416,6 +420,115 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     expect(await page.getByRole("button", { name: "Draw", exact: true }).isDisabled()).toBe(true);
     expect(await page.evaluate(() => window.flowTest.errors)).toEqual([]);
   });
+  it("previews the configured card at the pointer and places it once on a zoomed, panned canvas", async () => {
+    await loadEditor();
+    await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+    await page.mouse.move(230, 220);
+    await page.mouse.down();
+    await page.mouse.move(330, 280, { steps: 5 });
+    await page.mouse.up();
+    await page.getByRole("button", { name: "Add a component", exact: true }).click();
+    await page.getByRole("button", { name: "Add Card", exact: true }).click();
+    await page.getByLabel("Title", { exact: true }).fill("Wireframe");
+    await page.getByRole("button", { name: "Place on canvas" }).click();
+    const ghost = page.getByTestId("placement-ghost");
+    for (const [x, y] of [
+      [245, 325],
+      [420, 355],
+    ]) {
+      await page.mouse.move(x, y);
+      await expect.poll(async () => (await ghost.boundingBox())?.x).toBeCloseTo(x, 0);
+      expect((await ghost.boundingBox())?.y).toBeCloseTo(y, 0);
+    }
+    expect(await ghost.textContent()).toContain("Wireframe");
+    expect(await page.evaluate(() => window.flowTest.changes)).toHaveLength(0);
+    const preview = await ghost.boundingBox();
+    await page.mouse.click(420, 355);
+    await ghost.waitFor({ state: "detached" });
+    const card = page.locator('[data-testid^="component-flow-"]');
+    const placed = await card.boundingBox();
+    for (const key of ["x", "y", "width", "height"] as const) {
+      expect(placed![key]).toBeCloseTo(preview![key], 0);
+    }
+    expect(await page.evaluate(() => window.flowTest.changes)).toHaveLength(1);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await card.waitFor({ state: "detached" });
+  });
+
+  it("cancels provisional placement without publishing and supports keyboard placement", async () => {
+    await loadEditor();
+    const trigger = page.getByRole("button", { name: "Add a component", exact: true });
+    const surface = page.getByTestId("placement-surface");
+    const begin = async () => {
+      await trigger.click();
+      await page.getByRole("button", { name: "Add Text" }).click();
+      await surface.waitFor();
+    };
+    await begin();
+    await surface.press("Escape");
+    expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
+    await begin();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await begin();
+    await page.evaluate(() => window.flowTest.setLocked(true));
+    await surface.waitFor({ state: "detached" });
+    await page.evaluate(() => window.flowTest.setLocked(false));
+    await begin();
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(empty));
+    await surface.waitFor({ state: "detached" });
+    await begin();
+    await page.mouse.move(420, 355);
+    await surface.press("ArrowRight");
+    await surface.press("Enter");
+    const input = page.getByRole("textbox", { name: "Board text" });
+    expect((await input.boundingBox())?.x).toBeCloseTo(430, 0);
+    expect(await page.evaluate(() => window.flowTest.changes)).toHaveLength(0);
+  });
+
+  it("uses boundary-relative coordinates when placing inside a selected boundary", async () => {
+    await loadEditor();
+    const scene = fromDiagram(
+      { nodes: [makeNode("boundary", 80, 90, defaults("boundary"), "group")], edges: [] },
+      empty,
+    );
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
+    await page.getByTestId("component-group").click({ position: { x: 120, y: 180 } });
+    await page.getByRole("button", { name: "Add a component", exact: true }).click();
+    await page.getByRole("button", { name: "Add Card", exact: true }).click();
+    await page.getByRole("button", { name: "Place on canvas" }).click();
+    const group = (await page.getByTestId("component-group").boundingBox())!;
+    await page.mouse.click(320, 360);
+    const child = await page.evaluate(() =>
+      window.flowTest.changes.at(-1)?.elements.find((e) => e.id !== "group"),
+    );
+    expect(child?.parentId).toBe("group");
+    expect(child?.x).toBeCloseTo(320 - group.x, 0);
+    expect(child?.y).toBeCloseTo(360 - group.y, 0);
+  });
+
+  it("places a card at the first touch tap, without requiring hover", async () => {
+    const touch = await browser.newContext({
+      hasTouch: true,
+      viewport: { width: 390, height: 844 },
+    });
+    try {
+      const p = await touch.newPage();
+      await p.goto(`${origin}/src/features/flow/editor.test.html`);
+      await p.waitForFunction(() => window.flowTest?.ready);
+      await p.getByRole("button", { name: "Add a component", exact: true }).tap();
+      await p.getByRole("button", { name: "Add Card", exact: true }).tap();
+      await p.getByRole("button", { name: "Place on canvas" }).tap();
+      expect(await p.evaluate(() => window.flowTest.changes)).toHaveLength(0);
+      await p.touchscreen.tap(35, 265);
+      const box = await p.locator('[data-testid^="component-flow-"]').boundingBox();
+      expect(box?.x).toBeCloseTo(35, 0);
+      expect(box?.y).toBeCloseTo(265, 0);
+      expect(await p.evaluate(() => window.flowTest.changes)).toHaveLength(1);
+    } finally {
+      await touch.close();
+    }
+  });
+
   it("discards open drafts on lock and incoming generations without publishing them", async () => {
     await loadEditor();
     const openDraft = async () => {
@@ -443,6 +556,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     await page.getByRole("button", { name: "Add a component", exact: true }).click();
     await page.getByLabel("Find a component").fill("heading");
     await page.getByRole("button", { name: "Add Text", exact: true }).click();
+    await placeOnCanvas();
     const input = page.getByRole("textbox", { name: "Board text" });
     expect(await input.evaluate((el) => el === document.activeElement)).toBe(true);
     await page.keyboard.type("Plan");
@@ -465,7 +579,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     expect(await page.evaluate(() => window.flowTest.changes)).toHaveLength(1);
     await label.dblclick();
     await input.fill("Edited");
-    await page.getByTestId("canvas").click({ position: { x: 80, y: 220 } });
+    await page.getByTestId("canvas").click({ position: { x: 290, y: 400 } });
     expect(await page.evaluate(() => window.flowTest.changes.at(-1)?.elements[0])).toMatchObject({
       id: original?.id,
       version: 2,
@@ -510,6 +624,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     const add = async () => {
       await page.getByRole("button", { name: "Add a component", exact: true }).click();
       await page.getByRole("button", { name: "Add Text", exact: true }).click();
+      await placeOnCanvas();
     };
     const input = page.getByRole("textbox", { name: "Board text" });
     await add();
@@ -544,7 +659,8 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
       await picker.getByRole("button", { name: "Add Card", exact: true }).click();
       const card = page.getByRole("dialog", { name: "Add Card", exact: true });
       await card.getByLabel("Title", { exact: true }).fill("Different component");
-      await card.getByRole("button", { name: "Add component", exact: true }).click();
+      await card.getByRole("button", { name: "Place on canvas", exact: true }).click();
+      await placeOnCanvas();
       await page.waitForFunction(() => window.flowTest.changes.length === 1);
       await page.getByText("Different component", { exact: true }).dblclick();
       const edit = page.getByRole("dialog", { name: "Edit Card", exact: true });
@@ -578,7 +694,8 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
       await picker.getByRole("button", { name: "Add Card", exact: true }).click();
       const editor = page.getByRole("dialog", { name: "Add Card", exact: true });
       await editor.getByLabel("Title", { exact: true }).fill("Mobile card");
-      await editor.getByRole("button", { name: "Add component", exact: true }).click();
+      await editor.getByRole("button", { name: "Place on canvas", exact: true }).click();
+      await placeOnCanvas();
       await page.waitForFunction(() => window.flowTest.changes.length === 1);
       expect(await page.getByText("Mobile card", { exact: true }).count()).toBe(1);
       await trigger.click();
@@ -961,7 +1078,8 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
       e.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await expect.poll(() => custom.getAttribute("data-selected")).toBe("true");
-    await dialog.getByRole("button", { name: "Add component", exact: true }).click();
+    await dialog.getByRole("button", { name: "Place on canvas", exact: true }).click();
+    await placeOnCanvas();
     await expect
       .poll(() => page.evaluate(() => window.flowTest.changes.at(-1)?.elements[0]?.props))
       .toMatchObject({ color: "#123456" });
