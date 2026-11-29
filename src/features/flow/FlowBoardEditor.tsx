@@ -36,6 +36,7 @@ import {
   ReactFlowProvider,
   SelectionMode,
   useReactFlow,
+  useStoreApi,
 } from "@xyflow/react";
 import type {
   Connection,
@@ -121,6 +122,7 @@ function Playground(props: BoardEditorProps) {
   const [hiddenInk, setHiddenInk] = useState(new Set<string>());
   const [message, setMessage] = useState("");
   const flow = useReactFlow<CanvasNode>();
+  const flowStore = useStoreApi<CanvasNode>();
   const panCamera = usePanCamera();
   const pending = useRef<"edit" | "geometry" | null>(null);
   const historyGroup = useRef<symbol | undefined>(undefined);
@@ -515,12 +517,20 @@ function Playground(props: BoardEditorProps) {
       if (locked) {
         return;
       }
-      setEdges((current) => applyEdgeChanges(changes, current));
+      // A marquee selects nodes. React Flow also emits a positive selection change
+      // for every incident edge, even when its other endpoint is outside the box.
+      const accepted = flowStore.getState().userSelectionRect
+        ? changes.filter((change) => change.type !== "select" || !change.selected)
+        : changes;
+      if (!accepted.length) {
+        return;
+      }
+      setEdges((current) => applyEdgeChanges(accepted, current));
       if (changes.some((c) => c.type !== "select")) {
         touch();
       }
     },
-    [locked, touch],
+    [locked, touch, flowStore],
   );
   const openNode = useCallback<NodeMouseHandler<CanvasNode>>((_, node) => edit(node.id), [edit]);
   const openEdge = useCallback<EdgeMouseHandler>(
@@ -823,6 +833,7 @@ function Playground(props: BoardEditorProps) {
           className={styles["canvas"]}
           aria-label="Diagram canvas"
           data-tool={tool}
+          data-single-node-selected={!!one}
           data-testid="canvas"
         >
           <EditContext.Provider value={edit}>
@@ -854,6 +865,14 @@ function Playground(props: BoardEditorProps) {
                 elementsSelectable={canSelect}
                 selectionOnDrag={canSelect}
                 selectionMode={SelectionMode.Partial}
+                onSelectionEnd={() => {
+                  if (one) {
+                    // The lone node, not the hidden group drag handle, takes arrow keys.
+                    canvas.current
+                      ?.querySelector<HTMLElement>(".react-flow__node.selected")
+                      ?.focus({ preventScroll: true });
+                  }
+                }}
                 autoPanOnSelection={false}
                 nodesFocusable={!placement}
                 edgesFocusable={!placement}

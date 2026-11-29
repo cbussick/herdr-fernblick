@@ -320,6 +320,11 @@
   cursor: default;
 }
 
+/* A lone node already has its own outline, edit action and resize handles. */
+.canvas[data-single-node-selected="true"] :global(.react-flow__nodesselection) {
+  display: none;
+}
+
 /* Space makes the pane draggable. Hit the pane even over a node, handle or group,
    so a temporary hand drag cannot move the selection or start a connection. */
 .canvas[data-tool="select"]

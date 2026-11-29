@@ -112,7 +112,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
           makeNode("card", 600, 170, undefined, "right"),
           makeNode("card", 750, 430, undefined, "outside"),
         ],
-        edges: [],
+        edges: [{ ...edgeOptions, id: "between", source: "left", target: "right" }],
       },
       empty,
     );
@@ -131,6 +131,8 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     expect(await page.locator(".react-flow__selection").isVisible()).toBe(true);
     await page.mouse.up();
     expect(await camera()).toBe(initialCamera);
+    expect(await page.getByText("2 selected", { exact: true }).isVisible()).toBe(true);
+    expect(await page.locator(".react-flow__nodesselection-rect").isVisible()).toBe(true);
     expect(await left.getAttribute("data-selected")).toBe("true");
     expect(await right.getAttribute("data-selected")).toBe("true");
     expect(await outside.getAttribute("data-selected")).toBe("false");
@@ -159,6 +161,43 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     await page.mouse.up();
     expect(await left.getAttribute("data-selected")).toBe("false");
     expect(await outside.getAttribute("data-selected")).toBe("true");
+    expect(await page.evaluate(() => window.flowTest.changes)).toHaveLength(0);
+  });
+
+  it("box-selects a single connected card without selecting its connection or leaving a group overlay", async () => {
+    await loadEditor();
+    const scene = fromDiagram(
+      {
+        nodes: [
+          makeNode("card", 200, 160, undefined, "first"),
+          makeNode("card", 710, 160, undefined, "second"),
+        ],
+        edges: [{ ...edgeOptions, id: "link", source: "first", target: "second" }],
+      },
+      empty,
+    );
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
+    const card = page.getByTestId("component-first");
+    const box = (await card.boundingBox())!;
+    await page.mouse.move(box.x - 20, box.y - 20);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 10, box.y + box.height + 10, { steps: 5 });
+    await page.mouse.up();
+    const actions = page.getByLabel("Selection actions");
+    expect(await actions.getByText("1 selected", { exact: true }).isVisible()).toBe(true);
+    expect(await card.getAttribute("data-selected")).toBe("true");
+    expect(await page.locator(".react-flow__edge.selected").count()).toBe(0);
+    expect(
+      await page
+        .locator(".react-flow__selection, .react-flow__nodesselection-rect")
+        .filter({ visible: true })
+        .count(),
+    ).toBe(0);
+    expect(await page.locator(".react-flow__node.selected:focus").count()).toBe(1);
+    // Selecting the connection itself must still offer its edit action.
+    const other = (await page.getByTestId("component-second").boundingBox())!;
+    await page.mouse.click((box.x + box.width + other.x) / 2, box.y + box.height / 2);
+    expect(await actions.getByRole("button", { name: "Edit connection" }).isVisible()).toBe(true);
     expect(await page.evaluate(() => window.flowTest.changes)).toHaveLength(0);
   });
 
