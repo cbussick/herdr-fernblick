@@ -283,6 +283,39 @@
   cursor: default;
 }
 
+.canvas [data-scroll-camera] {
+  overflow: scroll;
+  scrollbar-width: none;
+  overflow-anchor: none;
+  overscroll-behavior: none;
+  scroll-behavior: auto;
+  will-change: scroll-position;
+}
+
+.canvas [data-scroll-camera]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 300%;
+  height: 300%;
+  background: url("./pan-grid.svg") var(--pan-grid-offset) / var(--pan-grid-gap) var(--pan-grid-gap)
+    repeat;
+  pointer-events: none;
+}
+
+.canvas [data-scroll-camera] > :global(.react-flow__viewport) {
+  /* React Flow's inline transform continues to track the true viewport. */
+  transform: var(--pan-anchor) !important;
+}
+
+/* WebKit's scrolling compositor otherwise repaints the scene on each offset.
+   Promoting it on Chromium costs more than scrolling its existing tiles. */
+@supports (overflow: -webkit-paged-x) {
+  .canvas [data-scroll-camera] > :global(.react-flow__viewport) {
+    will-change: transform;
+  }
+}
+
 .canvas :global(.react-flow__node-component) {
   border: 0;
   border-radius: 22px;
@@ -607,8 +640,7 @@
   pointer-events: auto;
 }
 
-.canvas :global(.react-flow__controls),
-.canvas :global(.react-flow__minimap) {
+.canvas :global(.react-flow__controls) {
   z-index: 8;
 }
 
@@ -793,7 +825,15 @@
   border: 1px solid #dce3ed;
   border-radius: 10px;
   overflow: hidden;
+  background: white;
   bottom: auto;
+}
+
+.minimap canvas {
+  display: block;
+  width: 200px;
+  height: 150px;
+  touch-action: none;
 }
 
 .status {

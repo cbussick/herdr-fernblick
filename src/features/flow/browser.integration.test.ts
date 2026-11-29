@@ -9,7 +9,7 @@ import { build } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { defaults, edgeOptions, makeNode } from "./model";
 import { makeInk } from "./ink";
-import { exportFlowScene, fromDiagram } from "./scene";
+import { exportFlowScene, fromDiagram, importFlowScene } from "./scene";
 import { boardSceneSchema } from "../../../packages/pi-live-chat/boardProtocol";
 import type { BoardScene } from "../../../packages/pi-live-chat/boardProtocol";
 import {
@@ -98,6 +98,232 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     expect(await cursor()).toBe("grab");
     await page.getByRole("button", { name: "Select", exact: true }).click();
     expect(await cursor()).toBe("default");
+  });
+
+  // Opt-in frame timing, not a wall-clock CI gate. See README for the command.
+  it.runIf(process.env.FERNBLICK_PAN_BENCH === "1")(
+    "profiles zoomed pane dragging",
+    async () => {
+      await loadEditor();
+      const nodes = Array.from({ length: 30 }, (_, i) =>
+        makeNode(
+          i % 3 ? "card" : "table",
+          (i % 6) * 480,
+          Math.floor(i / 6) * 320,
+          undefined,
+          `sample-${i}`,
+        ),
+      );
+      const sample = fromDiagram(
+        {
+          nodes,
+          edges: nodes.slice(0, 14).map((n, i) => ({
+            ...edgeOptions,
+            id: `link-${i}`,
+            source: n.id,
+            target: nodes[i + 1].id,
+          })),
+        },
+        empty,
+      );
+      const scene = process.env.FERNBLICK_PAN_SCENE
+        ? importFlowScene(await readFile(process.env.FERNBLICK_PAN_SCENE, "utf8"))
+        : sample;
+      await page.setViewportSize({ width: 2122, height: 1153 });
+      const cdp = await page.context().newCDPSession(page);
+      try {
+        await page.evaluate(
+          (raw) => window.flowTest.setScene(JSON.parse(raw)),
+          JSON.stringify(scene),
+        );
+        await page.getByRole("button", { name: "Pan", exact: true }).click();
+        await page.getByRole("button", { name: "Fit drawing", exact: true }).click();
+        await page.evaluate(() => document.fonts.ready);
+        const vp = page.locator(".react-flow__viewport");
+        const camera = () =>
+          vp.evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+        for (const zoom of [0.88, 1.7]) {
+          await page.mouse.move(1060, 600);
+          await page.mouse.wheel(0, -Math.log2(zoom / (await camera())) / 0.002);
+          await expect.poll(camera).toBeCloseTo(zoom, 1);
+          const samples = [];
+          for (const direction of [1, -1, 1, -1]) {
+            samples.push(
+              await page.evaluate(async (dir) => {
+                const pane = document.querySelector(".react-flow__pane")!;
+                const view = document.querySelector<HTMLElement>(".react-flow__viewport")!;
+                const start = new DOMMatrixReadOnly(view.style.transform);
+                const frame = () =>
+                  new Promise<number>((resolve) => {
+                    view.ownerDocument.defaultView!.requestAnimationFrame(resolve);
+                  });
+                const evt = (type: string, i: number) =>
+                  new MouseEvent(type, {
+                    bubbles: true,
+                    cancelable: true,
+                    view: window,
+                    button: 0,
+                    buttons: type === "mouseup" ? 0 : 1,
+                    clientX: 1060 + dir * i * 14,
+                    clientY: 600 + dir * i * 4,
+                  });
+                pane.dispatchEvent(evt("mousedown", 0));
+                const gaps = [];
+                let last = await frame();
+                for (let i = 1; i <= 60; i++) {
+                  window.dispatchEvent(evt("mousemove", i));
+                  const now = await frame();
+                  gaps.push(now - last);
+                  last = now;
+                }
+                window.dispatchEvent(evt("mouseup", 60));
+                await frame();
+                await frame();
+                const end = new DOMMatrixReadOnly(view.style.transform);
+                if (Math.abs(end.e - start.e - dir * 840) > 1 || window.flowTest.changes.length) {
+                  throw new Error("Pan benchmark didn't move the camera cleanly");
+                }
+                return {
+                  p95Ms: Math.round(gaps.toSorted((a, b) => a - b)[56]),
+                  framesOver20Ms: gaps.filter((g) => g > 20).length,
+                };
+              }, direction),
+            );
+          }
+          process.stdout.write(`${JSON.stringify({ zoom, samples })}\n`);
+        }
+      } finally {
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+        await cdp.detach();
+        await page.setViewportSize({ width: 1280, height: 900 });
+      }
+    },
+    90_000,
+  );
+
+  it("scrolls full-detail content during Pan without retranslating the scene every sample", async () => {
+    await loadEditor();
+    const scene = fromDiagram(
+      { nodes: [makeNode("card", 100, 100, defaults("card"), "anchor")], edges: [] },
+      empty,
+    );
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
+    const card = page.getByTestId("component-anchor");
+    await card.waitFor();
+    await page.getByRole("button", { name: "Pan", exact: true }).click();
+    const pane = page.locator(".react-flow__pane");
+    const pose = () =>
+      pane.evaluate((el) => ({
+        x: el.scrollLeft,
+        y: el.scrollTop,
+        transform: getComputedStyle(el.querySelector(".react-flow__viewport")!).transform,
+      }));
+    await page.mouse.move(420, 450);
+    await page.mouse.down();
+    await page.mouse.move(450, 460, { steps: 2 });
+    const before = await pose();
+    const box = await card.boundingBox();
+    await page.mouse.move(550, 510, { steps: 10 });
+    const moved = await pose();
+    const after = await card.boundingBox();
+    await page.mouse.up();
+    expect(moved.x - before.x).toBe(-100);
+    expect(moved.y - before.y).toBe(-50);
+    expect(moved.transform).toBe(before.transform);
+    expect(after!.x - box!.x).toBeCloseTo(100);
+    expect(after!.y - box!.y).toBeCloseTo(50);
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    expect((await pose()).x).toBe(0);
+    expect((await card.boundingBox())!.x).toBeCloseTo(after!.x, 0);
+    expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(0);
+  });
+
+  it("pans a zoomed touch canvas and restores its exact camera on release", async () => {
+    const touch = await browser.newContext({
+      hasTouch: true,
+      viewport: { width: 1024, height: 768 },
+    });
+    try {
+      const p = await touch.newPage();
+      await p.goto(`${origin}/src/features/flow/editor.test.html`);
+      await p.waitForFunction(() => window.flowTest?.ready);
+      const scene = fromDiagram(
+        { nodes: [makeNode("card", 0, 0, defaults("card"), "touch-card")], edges: [] },
+        empty,
+      );
+      await p.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
+      await p.getByRole("button", { name: "Pan", exact: true }).click();
+      const card = p.getByTestId("component-touch-card");
+      const box = await card.boundingBox();
+      const cdp = await touch.newCDPSession(p);
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x: 510, y: 400 }],
+      });
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: 385, y: 325 }],
+      });
+      await expect.poll(() => p.locator("[data-scroll-camera]").count()).toBe(1);
+      expect((await card.boundingBox())!.x - box!.x).toBeCloseTo(-125, 0);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect.poll(() => p.locator("[data-scroll-camera]").count()).toBe(0);
+      expect((await card.boundingBox())!.y - box!.y).toBeCloseTo(-75, 0);
+      expect(await p.evaluate(() => window.flowTest.changes.length)).toBe(0);
+    } finally {
+      await touch.close();
+    }
+  });
+
+  it("keeps the minimap live, pannable and zoomable without publishing camera changes", async () => {
+    await loadEditor();
+    const scene = fromDiagram(
+      {
+        nodes: [makeNode("card", 0, 0, { ...defaults("card"), color: "#cc2244" }, "map-card")],
+        edges: [],
+      },
+      empty,
+    );
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
+    const map = page.getByRole("img", { name: "Mini Map" });
+    const containsCard = () =>
+      map.evaluate((el) => {
+        const canvas = el.closest("canvas");
+        if (!canvas) {
+          throw new Error("Expected a minimap canvas");
+        }
+        const pixels = canvas
+          .getContext("2d")!
+          .getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] > pixels[i + 1] + 20) {
+            return true;
+          }
+        }
+        return false;
+      });
+    await expect.poll(containsCard).toBe(true);
+    const box = await map.boundingBox();
+    if (!box) {
+      throw new Error("Missing minimap");
+    }
+    const camera = () =>
+      page.locator(".react-flow__viewport").evaluate((el) => {
+        const matrix = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+        return { x: matrix.e, zoom: matrix.a };
+      });
+    const before = await camera();
+    await page.mouse.move(box.x + 50, box.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 80, box.y + 75, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await camera()).x).toBeLessThan(before.x);
+    await page.mouse.wheel(0, 180);
+    await expect.poll(async () => (await camera()).zoom).toBeLessThan(before.zoom);
+    await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(empty));
+    await expect.poll(containsCard).toBe(false);
+    expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(0);
   });
 
   it("shows pen settings only for Draw and preserves them across tool changes", async () => {

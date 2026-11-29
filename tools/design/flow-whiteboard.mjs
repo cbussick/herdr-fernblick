@@ -287,7 +287,7 @@ try {
           .getByRole("button", { name: "Collapse conversation", exact: true })
           .click();
         const fit = whiteboard.getByRole("button", { name: "Fit drawing", exact: true });
-        const map = whiteboard.locator(".react-flow__minimap");
+        const map = whiteboard.getByTestId("board-minimap");
         if (await map.isVisible()) {
           const m = await map.boundingBox(),
             f = await fit.boundingBox();

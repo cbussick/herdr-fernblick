@@ -20,12 +20,9 @@ import {
   addEdge,
   applyEdgeChanges,
   applyNodeChanges,
-  Background,
-  BackgroundVariant,
   ConnectionMode,
   Controls,
   MarkerType,
-  MiniMap,
   Panel,
   ReactFlow,
   ReactFlowProvider,
@@ -43,6 +40,8 @@ import type {
 import { Copy, Download, Pencil, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { ComponentView, Icon } from "./Components";
 import { EditContext } from "./componentPresentation";
+import { BoardMiniMap } from "./BoardMiniMap";
+import { usePanCamera } from "./PanCamera";
 import { PrimitiveView } from "./Primitives";
 import { ColorPicker, ComponentEditor, Modal } from "./Editor";
 import { DrawingTools, InkSurface, InkView } from "./Drawing";
@@ -62,8 +61,6 @@ function deselect<T extends { selected?: boolean }>(item: T): T {
   return item.selected ? { ...item, selected: false } : item;
 }
 const deleteKeys = ["Backspace", "Delete"];
-const minimapColor = (node: CanvasNode) =>
-  node.type === "primitive" ? node.data.drawing.stroke : node.data.color || "#cbd5e1";
 const nodeTypes = { component: ComponentView, ink: InkView, primitive: PrimitiveView };
 type Editing = { data: ComponentData } & (
   | { id: string; position?: never; parentId?: never }
@@ -97,6 +94,7 @@ function Playground(props: BoardEditorProps) {
   const [hiddenInk, setHiddenInk] = useState(new Set<string>());
   const [message, setMessage] = useState("");
   const flow = useReactFlow<CanvasNode>();
+  const panCamera = usePanCamera();
   const pending = useRef<"edit" | "geometry" | null>(null);
   const historyGroup = useRef<symbol | undefined>(undefined);
   const historyFrame = useRef<number | null>(null);
@@ -760,12 +758,14 @@ function Playground(props: BoardEditorProps) {
                 nodesDraggable={!locked && !modal && tool === "select"}
                 nodesConnectable={!locked && !modal && tool === "select"}
                 elementsSelectable={!locked && !modal && tool === "select"}
+                onMoveStart={panCamera.start}
+                onMoveEnd={panCamera.end}
                 panOnDrag={tool === "select" || tool === "pan"}
                 zoomOnDoubleClick={tool === "select" || tool === "pan"}
                 elevateNodesOnSelect={false}
                 proOptions={{ hideAttribution: false }}
               >
-                <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#ccd5df" />
+                {panCamera.backdrop}
                 {!locked && !modal && (tool === "draw" || tool === "erase") && (
                   <InkSurface
                     key={generation}
@@ -788,12 +788,7 @@ function Playground(props: BoardEditorProps) {
                   >
                     Fit drawing
                   </button>
-                  <MiniMap<CanvasNode>
-                    className={styles["minimap"]}
-                    nodeColor={minimapColor}
-                    pannable
-                    zoomable
-                  />
+                  <BoardMiniMap />
                 </Panel>
               </ReactFlow>
               <DrawingTools
