@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { flowHandleSchema } from "./flowHandles.js";
 import { flowComponentPropsSchema, flowIdSchema, flowKinds } from "./flowProtocol.js";
 import { primitivePropsSchema } from "./primitiveProtocol.js";
 
@@ -88,8 +89,8 @@ export const boardOperationSchema = z.discriminatedUnion("op", [
       parentId: flowIdSchema.nullable().optional(),
       source: flowIdSchema.optional(),
       target: flowIdSchema.optional(),
-      sourceHandle: z.enum(["top", "right", "bottom", "left"]).optional(),
-      targetHandle: z.enum(["top", "right", "bottom", "left"]).optional(),
+      sourceHandle: flowHandleSchema.optional(),
+      targetHandle: flowHandleSchema.optional(),
       label: z.string().max(256).optional(),
       x: coordinate,
       y: coordinate,
@@ -108,8 +109,8 @@ export const boardOperationSchema = z.discriminatedUnion("op", [
       parentId: flowIdSchema.nullable().optional(),
       source: flowIdSchema.optional(),
       target: flowIdSchema.optional(),
-      sourceHandle: z.enum(["top", "right", "bottom", "left"]).optional(),
-      targetHandle: z.enum(["top", "right", "bottom", "left"]).optional(),
+      sourceHandle: flowHandleSchema.optional(),
+      targetHandle: flowHandleSchema.optional(),
       label: z.string().max(256).optional(),
       x: coordinate.optional(),
       y: coordinate.optional(),

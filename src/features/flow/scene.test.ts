@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BoardScene } from "../../../packages/pi-live-chat/boardProtocol";
+import { handleSlots } from "../../../packages/pi-live-chat/flowHandles";
 import { validateFlowGraph } from "../../../packages/pi-live-chat/flowProtocol";
 import { defaults, edgeOptions, makeNode } from "./model";
 import { makeInk } from "./ink";
@@ -16,7 +17,7 @@ const card = () => makeNode("card", 10, 20, defaults("card"), "card");
 describe("production flow scene boundary", () => {
   it("validates connector handles and keeps scalar labels at the scene boundary", () => {
     const nodes = [card(), makeNode("card", 500, 20, defaults("card"), "other")];
-    for (const handle of ["left", "right", "top", "bottom"]) {
+    for (const { id: handle } of handleSlots) {
       const scene = fromDiagram(
         {
           nodes,

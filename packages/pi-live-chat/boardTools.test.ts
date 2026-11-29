@@ -697,8 +697,8 @@ it("forwards typed flow components, edits, parents and connection dependencies u
         y: 0,
         source: "detail",
         target: "existing",
-        sourceHandle: "right",
-        targetHandle: "left",
+        sourceHandle: "right-25",
+        targetHandle: "left-75",
         label: "uses",
         dependsOn: ["existing"],
         groupId: "group",
@@ -706,6 +706,7 @@ it("forwards typed flow components, edits, parents and connection dependencies u
       {
         op: "update",
         id: "old-link",
+        sourceHandle: "bottom-25",
         source: "existing",
         target: "table",
         label: "next",

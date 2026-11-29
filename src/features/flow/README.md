@@ -12,6 +12,12 @@
 - The outer board's focus/Escape handler must recognize `dialog[data-ui="flow-component-editor"][open]`. Every native Flow modal supplies this contract; its Escape/cancel event is also stopped locally.
 - Clear uses a compact confirmation and the normal local undo/redo stack, without a recovery-storage requirement. Import requires separate confirmation. For import, the production host supplies `onBeforeReplace` to durably checkpoint the previous drawing in its recovery store before publishing a replacement. Failure or concurrent change cancels replacement; confirmation controls remain busy during the handshake. Imported identities are remapped, previous records become tombstones, and unused raster bytes can be collected without changing the recovery copy. Replacement then emits an ordinary validated `onChange` through the controller's normal save/reconciliation path. A local recovery copy is not a long-term backup; keep JSON downloads too.
 
+## Connection points
+
+Each component side offers three handles. Bare side IDs (`top`, `right`, `bottom`, `left`) remain midpoints; `-25` and `-75` count from the left or top. The editor, saved scene, agent operations and DOM renderer share these IDs. Labels are independent; slots are not exclusive or automatically reassigned.
+
+In Select, approaching within 12 CSS pixels of an edge reveals its three points. Dragging a connection widens the reveal distance to 24 px; only React Flow’s valid target is highlighted for release (12 px snap radius). Selected components expose handles on touch devices. Proximity and highlight state are never saved.
+
 ## SVG primitives
 
 `Primitives.tsx` shares explicit trusted SVG tags between the interactive node view and headless renderer. The wire contract is `type: "primitive"`, a five-value shape kind, and bounded typed `props`; operations use `drawing` to avoid overloading component props. Path commands are numeric tuples, never markup or raw path strings. `scene.ts` maps these to fixed-size, non-connectable nodes; standard React Flow selection, drag, resize, duplicate and delete preserve versions/tombstones. There is no manual drawing-props dialog or component parenting for primitives.

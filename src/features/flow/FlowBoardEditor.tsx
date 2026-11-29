@@ -50,6 +50,7 @@ import { Copy, Download, Pencil, RotateCcw, Search, Trash2, X } from "lucide-rea
 import { ComponentView, Icon } from "./Components";
 import { EditContext, pickerItems } from "./componentPresentation";
 import { BoardMiniMap } from "./BoardMiniMap";
+import { useHandleProximity } from "./useHandleProximity";
 import { usePanCamera } from "./PanCamera";
 import { PlacementPreview } from "./PlacementPreview";
 import type { Placement } from "./PlacementPreview";
@@ -223,6 +224,8 @@ function Playground(props: BoardEditorProps) {
     resetting ||
     pendingImport
   );
+  const canConnect = !locked && !modal && tool === "select";
+  const connectionRadius = useHandleProximity(canvas, canConnect);
   const modalRef = useRef(modal);
   useEffect(() => {
     if (!modal && pickerTrigger.current) {
@@ -842,7 +845,8 @@ function Playground(props: BoardEditorProps) {
                 noWheelClassName={styles["no-wheel"]}
                 deleteKeyCode={locked || modal || tool !== "select" ? null : deleteKeys}
                 nodesDraggable={!locked && !modal && tool === "select"}
-                nodesConnectable={!locked && !modal && tool === "select"}
+                nodesConnectable={canConnect}
+                connectionRadius={connectionRadius}
                 elementsSelectable={!locked && !modal && tool === "select"}
                 nodesFocusable={!placement}
                 edgesFocusable={!placement}

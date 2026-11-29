@@ -1,13 +1,14 @@
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { getSmoothStepPath, Position } from "@xyflow/react";
+import { getSmoothStepPath } from "@xyflow/react";
 import { boardImageLimits } from "../../../packages/pi-live-chat/boardImageExport";
 import type { BoardImageQuality } from "../../../packages/pi-live-chat/boardImageExport";
 import {
   FLOW_CONNECTION_WIDTH,
   validateFlowGraph,
 } from "../../../packages/pi-live-chat/flowProtocol";
+import { handleLayout } from "./handleLayout";
 import { ComponentContent } from "./Components";
 import { componentStyle } from "./componentPresentation";
 import { PrimitiveSvg } from "./Primitives";
@@ -78,12 +79,7 @@ async function loadResources(host: HTMLElement) {
     }),
   );
 }
-const handlePositions = {
-  top: Position.Top,
-  right: Position.Right,
-  bottom: Position.Bottom,
-  left: Position.Left,
-};
+const slots = new Map(handleLayout.map((slot) => [slot.id, slot]));
 let root: Root | undefined;
 let busy = false;
 /** Isolated DOM screenshot entry. No editor/controller, APIs, storage or arbitrary markup. */
@@ -197,20 +193,16 @@ export async function prepareFlowBoardScene(
       boxes.set(id, el.getBoundingClientRect());
     }
     const origin = layer.getBoundingClientRect();
-    const point = (id: string, handle: string) => {
+    const point = (id: string, handle: (typeof handleLayout)[number]["id"]) => {
       const box = boxes.get(id);
-      if (!box) {
-        throw new Error("Connection render node is missing");
+      const slot = slots.get(handle);
+      if (!box || !slot) {
+        throw new Error("Connection render endpoint is missing");
       }
       return {
-        x:
-          box.left -
-          origin.left +
-          (handle === "left" ? 0 : handle === "right" ? box.width : box.width / 2),
-        y:
-          box.top -
-          origin.top +
-          (handle === "top" ? 0 : handle === "bottom" ? box.height : box.height / 2),
+        x: box.left - origin.left + box.width * slot.x,
+        y: box.top - origin.top + box.height * slot.y,
+        position: slot.position,
       };
     };
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -226,8 +218,8 @@ export async function prepareFlowBoardScene(
           sourceY: a.y,
           targetX: b.x,
           targetY: b.y,
-          sourcePosition: handlePositions[e.sourceHandle],
-          targetPosition: handlePositions[e.targetHandle],
+          sourcePosition: a.position,
+          targetPosition: b.position,
         });
         const path = document.createElementNS(svg.namespaceURI, "path");
         path.setAttribute("d", d);
@@ -236,7 +228,7 @@ export async function prepareFlowBoardScene(
         path.setAttribute("stroke-width", String(FLOW_CONNECTION_WIDTH));
         svg.append(path);
         const arrow = document.createElementNS(svg.namespaceURI, "path");
-        const angle = { top: -90, right: 0, bottom: 90, left: 180 }[e.targetHandle];
+        const angle = { top: -90, right: 0, bottom: 90, left: 180 }[b.position];
         arrow.setAttribute("d", "M 0 0 L 8 -4 L 8 4 Z");
         arrow.setAttribute("fill", e.color);
         arrow.setAttribute("transform", `translate(${b.x} ${b.y}) rotate(${angle})`);
