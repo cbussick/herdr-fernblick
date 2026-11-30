@@ -155,10 +155,7 @@ function Playground(props: BoardEditorProps) {
       setEdges(diagram.edges);
       callbacks.current.onChange(next);
       callbacks.current.onError("");
-      canvas.current
-        ?.closest<HTMLElement>('[data-testid="flow-board-editor"]')
-        ?.focus({ preventScroll: true });
-      setMessage("");
+      focusEditor();
       return true;
     },
     setMessage,
@@ -176,6 +173,11 @@ function Playground(props: BoardEditorProps) {
     touch();
   }
   const canvas = useRef<HTMLDivElement>(null);
+  function focusEditor() {
+    canvas.current
+      ?.closest<HTMLElement>('[data-testid="flow-board-editor"]')
+      ?.focus({ preventScroll: true });
+  }
   const selected = nodes.filter((node) => node.selected);
   const selectedEdges = edges.filter((edge) => edge.selected);
   const one = selected.length === 1 ? selected[0] : undefined;
@@ -909,18 +911,35 @@ function Playground(props: BoardEditorProps) {
                     onMessage={setMessage}
                   />
                 )}
-                <Panel
-                  position="bottom-right"
-                  className={styles["canvas-navigation"]}
-                  role="group"
-                  aria-label="Canvas navigation"
-                >
-                  <Controls
-                    className={styles["viewport-controls"]}
-                    showInteractive={false}
-                    fitViewOptions={fitOptions}
-                  />
-                  <BoardMiniMap />
+                <Panel position="bottom-right" className={styles["canvas-footer"]}>
+                  <div className={message ? styles["status-toast"] : undefined}>
+                    <span role="status">{message}</span>
+                    {message && (
+                      <button
+                        type="button"
+                        className={styles["icon-button"]}
+                        aria-label="Dismiss board status"
+                        onClick={() => {
+                          setMessage("");
+                          focusEditor();
+                        }}
+                      >
+                        <X size={16} />
+                      </button>
+                    )}
+                  </div>
+                  <div
+                    className={styles["canvas-navigation"]}
+                    role="group"
+                    aria-label="Canvas navigation"
+                  >
+                    <Controls
+                      className={styles["viewport-controls"]}
+                      showInteractive={false}
+                      fitViewOptions={fitOptions}
+                    />
+                    <BoardMiniMap />
+                  </div>
                 </Panel>
               </ReactFlow>
               <div hidden={!!placement}>
@@ -1023,9 +1042,6 @@ function Playground(props: BoardEditorProps) {
                   <p>Choose Add component to get started.</p>
                 </div>
               )}
-              <div className={styles["status"]} role="status">
-                {message}
-              </div>
             </InkContext.Provider>
           </EditContext.Provider>
         </main>

@@ -1180,6 +1180,8 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
 
   it("undoes saved properties without native text undo or incoming agent changes becoming board undo steps", async () => {
     await loadEditor();
+    const dismiss = page.getByRole("button", { name: "Dismiss board status" });
+    expect(await dismiss.count()).toBe(0);
     const first = fromDiagram(
       {
         nodes: [
@@ -1239,6 +1241,18 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     await expect
       .poll(() => page.getByRole("button", { name: "Undo", exact: true }).isDisabled())
       .toBe(true);
+    const notice = page
+      .getByRole("status")
+      .filter({ hasText: "Undo/redo for items changed elsewhere has been cleared." });
+    await page.getByRole("button", { name: "Pan", exact: true }).click();
+    expect(await notice.isVisible()).toBe(true);
+    await dismiss.focus();
+    await page.keyboard.press("Enter");
+    expect(await notice.count()).toBe(0);
+    expect(await dismiss.count()).toBe(0);
+    expect(
+      await page.getByTestId("flow-board-editor").evaluate((el) => el === document.activeElement),
+    ).toBe(true);
     expect(await page.evaluate(() => window.flowTest.errors)).toEqual([]);
   });
 
