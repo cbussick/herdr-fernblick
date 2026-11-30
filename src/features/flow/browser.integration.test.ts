@@ -103,6 +103,38 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     expect(await cursor()).toBe("default");
   });
 
+  it("restores the grid pixels at the marquee origin after release", async () => {
+    await loadEditor();
+    const x = 400,
+      y = 320;
+    const originPatch = () =>
+      page.screenshot({ clip: { x: x - 8, y: y - 8, width: 16, height: 16 } });
+    await page.evaluate(() => document.fonts.ready);
+    const grid = await originPatch();
+    const marquee = page.locator(".react-flow__selection");
+    const nextPaint = () =>
+      page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }),
+      );
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    try {
+      // Paint the tiny dotted corner before expanding away from it.
+      await page.mouse.move(x - 1, y - 1);
+      await marquee.waitFor({ state: "visible" });
+      await nextPaint();
+      await page.mouse.move(x - 200, y - 70);
+      await nextPaint();
+    } finally {
+      await page.mouse.up();
+    }
+    await marquee.waitFor({ state: "detached" });
+    expect(await originPatch()).toEqual(grid);
+  });
+
   it("box-selects intersecting nodes and Space-drags over the selection without moving it", async () => {
     await loadEditor();
     const scene = fromDiagram(

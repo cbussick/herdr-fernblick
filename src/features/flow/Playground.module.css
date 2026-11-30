@@ -320,6 +320,12 @@
   cursor: default;
 }
 
+/* Keep the temporary marquee on its own layer. Chromium can otherwise leave
+   pixels from its first tiny dotted corner painted on the grid after release. */
+.canvas :global(.react-flow__selection) {
+  will-change: transform;
+}
+
 /* A lone node already has its own outline, edit action and resize handles. */
 .canvas[data-single-node-selected="true"] :global(.react-flow__nodesselection) {
   display: none;
