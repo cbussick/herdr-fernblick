@@ -3,9 +3,10 @@ import type { KeyboardEvent, ReactNode, RefCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getAgentSkills } from "../../shared/api/apiClient";
 import type { AgentSkill, Target } from "../../../packages/pi-live-chat/protocol";
-import { CloseIcon, ImageIcon, SendIcon } from "../../shared/ui/Icons";
+import { CloseIcon, SendIcon } from "../../shared/ui/Icons";
 import a11y from "../../styles/accessibility.module.css";
 import styles from "./SkillComposer.module.css";
+import { ImageAttachmentMenu } from "./ImageAttachmentMenu";
 import { useSkillPickerOverlay } from "./useSkillPickerOverlay";
 import { SearchEmptyState } from "../../shared/ui/SearchEmptyState";
 import { WhiteboardButton } from "../whiteboard/WhiteboardButton";
@@ -28,8 +29,7 @@ interface Props {
   sending: boolean;
   canSend: boolean;
   canAttach: boolean;
-  onAttach: () => void;
-  onPasteImages: (files: Array<File>) => void;
+  onAttachImages: (files: Array<File>) => void;
   canOpenBoard?: boolean;
   onOpenBoard?: () => void;
   conversationAction?: ReactNode;
@@ -313,7 +313,7 @@ export function SkillComposer(props: Props) {
           }
           event.preventDefault();
           if (!sending) {
-            props.onPasteImages(images);
+            props.onAttachImages(images);
           }
         }}
         onKeyDown={(event) => {
@@ -335,16 +335,11 @@ export function SkillComposer(props: Props) {
         maxLength={32_000}
       />
       <div className={styles.toolbar}>
-        <button
-          type="button"
-          className={styles.action}
+        <ImageAttachmentMenu
+          contextKey={identity}
           disabled={sending || !props.canAttach}
-          title="Attach images"
-          aria-label="Attach images"
-          onClick={props.onAttach}
-        >
-          <ImageIcon />
-        </button>
+          onSelect={props.onAttachImages}
+        />
         {props.onOpenBoard ? (
           <WhiteboardButton
             className={styles.action}

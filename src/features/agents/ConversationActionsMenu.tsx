@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import { MoreIcon } from "../../shared/ui/Icons";
 import styles from "./ConversationActionsMenu.module.css";
 
 export interface ConversationAction {
@@ -14,16 +13,26 @@ export interface ConversationAction {
 
 interface Props {
   actions: ReadonlyArray<ConversationAction>;
+  label: string;
+  triggerLabel?: string;
+  triggerIcon: ReactNode;
+  triggerUi?: string;
+  align?: "start" | "end";
   contextKey: string;
   disabled?: boolean;
   triggerRef: RefObject<HTMLButtonElement | null>;
-  children: (trigger: ReactNode) => ReactNode;
+  children?: (trigger: ReactNode) => ReactNode;
 }
 
 // A small overflow menu, not a Pi command catalogue. Native popover gives it
 // top-layer placement and light dismissal despite the composer's clipped surface.
 export function ConversationActionsMenu({
   actions,
+  label,
+  triggerLabel = label,
+  triggerIcon,
+  triggerUi,
+  align = "end",
   contextKey,
   disabled = false,
   triggerRef,
@@ -85,10 +94,8 @@ export function ConversationActionsMenu({
         "--menu-top",
         `${Math.max(minY, Math.min(top, maxY - visibleHeight))}px`,
       );
-      popup.style.setProperty(
-        "--menu-left",
-        `${Math.max(minX, Math.min(rect.right - width, maxX - width))}px`,
-      );
+      const left = align === "start" ? rect.left : rect.right - width;
+      popup.style.setProperty("--menu-left", `${Math.max(minX, Math.min(left, maxX - width))}px`);
     };
     position();
     items.current[openingIndex.current]?.focus({ preventScroll: true });
@@ -109,17 +116,17 @@ export function ConversationActionsMenu({
         popup.hidePopover();
       }
     };
-  }, [open, triggerRef]);
+  }, [open, triggerRef, align]);
 
   const trigger = (
     <button
       type="button"
       ref={triggerRef}
       className={styles.trigger}
-      data-ui="conversation-actions-button"
+      data-ui={triggerUi}
       disabled={disabled}
-      aria-label="More conversation actions"
-      title="More conversation actions"
+      aria-label={triggerLabel}
+      title={triggerLabel}
       aria-haspopup="menu"
       aria-expanded={open}
       aria-controls={open ? menuId : undefined}
@@ -136,12 +143,12 @@ export function ConversationActionsMenu({
         }
       }}
     >
-      <MoreIcon />
+      {triggerIcon}
     </button>
   );
   return (
     <>
-      {children(trigger)}
+      {children ? children(trigger) : trigger}
       {open ? (
         <div
           ref={menu}
@@ -149,7 +156,7 @@ export function ConversationActionsMenu({
           className={styles.menu}
           popover="auto"
           role="menu"
-          aria-label="Conversation actions"
+          aria-label={label}
           onToggle={(event) => {
             if (event.newState === "closed") {
               close(false);

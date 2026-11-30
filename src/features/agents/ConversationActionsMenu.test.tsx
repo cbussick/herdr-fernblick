@@ -20,6 +20,8 @@ const actions: Array<ConversationAction> = [
 function view(contextKey = "initial", disabled = false) {
   return (
     <ConversationActionsMenu
+      label="Test actions"
+      triggerIcon={null}
       actions={actions}
       contextKey={contextKey}
       disabled={disabled}
@@ -29,7 +31,7 @@ function view(contextKey = "initial", disabled = false) {
     </ConversationActionsMenu>
   );
 }
-const trigger = () => renderer.root.findByProps({ "data-ui": "conversation-actions-button" });
+const trigger = () => renderer.root.findByProps({ "aria-haspopup": "menu" });
 const menu = () => renderer.root.findByProps({ role: "menu" });
 const items = () => renderer.root.findAllByProps({ role: "menuitem" });
 function key(value: string) {

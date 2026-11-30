@@ -106,9 +106,31 @@ for (const [engine, type] of [
       await page.getByTestId("pane-row").click();
       const draft = page.locator("#agent-prompt");
       await draft.fill("Keep this draft");
-      await page.locator('input[type="file"]').setInputFiles(
-        Array.from({ length: 10 }, (_, i) => ({
-          name: `draft-${i + 1}.png`,
+      const attach = page.getByRole("button", { name: "Attach images" });
+      async function pick(label) {
+        await attach.click();
+        const [chooser] = await Promise.all([
+          page.waitForEvent("filechooser"),
+          page.getByRole("menuitem", { name: label }).click(),
+        ]);
+        return chooser;
+      }
+      const camera = await pick("Take a photo");
+      assert.equal(camera.isMultiple(), false);
+      assert.equal(await camera.element().getAttribute("capture"), "environment");
+      assert.equal(await camera.element().getAttribute("accept"), "image/*");
+      await camera.setFiles({ name: "photo.png", mimeType: "image/png", buffer: png });
+      await page.getByRole("img", { name: "photo.png" }).waitFor();
+      const library = await pick("Choose existing images");
+      assert.equal(library.isMultiple(), true);
+      assert.equal(await library.element().getAttribute("capture"), null);
+      assert.equal(
+        await library.element().getAttribute("accept"),
+        "image/png,image/jpeg,image/gif,image/webp",
+      );
+      await library.setFiles(
+        Array.from({ length: 9 }, (_, i) => ({
+          name: `draft-${i + 2}.png`,
           mimeType: "image/png",
           buffer: png,
         })),
@@ -151,6 +173,8 @@ for (const [engine, type] of [
       await page.getByRole("button", { name: "Remove image 10", exact: true }).click();
       assert.equal(await page.getByRole("button", { name: /^Preview image / }).count(), 9);
 
+      // Leave follow mode before navigating back to the earlier batch on short screens.
+      await page.getByLabel("Conversation history", { exact: true }).press("Home");
       // Per-message galleries cannot spill into the following message.
       await page
         .locator('[data-message-id="batch"]')

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { sameTarget } from "../../../packages/pi-live-chat/protocol";
 import type { Target } from "../../../packages/pi-live-chat/protocol";
-import { BranchIcon } from "../../shared/ui/Icons";
+import { BranchIcon, MoreIcon } from "../../shared/ui/Icons";
 import { ConversationSettings } from "./ConversationSettings";
 import type { ConversationSettingsProps } from "./ConversationSettings";
 import { ConversationActionsMenu } from "./ConversationActionsMenu";
@@ -70,6 +70,10 @@ export function ConversationCompaction({
       <ConversationSettings settings={settings} triggerRef={trigger}>
         {(settingsActions) => (
           <ConversationActionsMenu
+            label="Conversation actions"
+            triggerLabel="More conversation actions"
+            triggerUi="conversation-actions-button"
+            triggerIcon={<MoreIcon />}
             contextKey={connected ? JSON.stringify(target) : "disconnected"}
             triggerRef={trigger}
             disabled={locked}

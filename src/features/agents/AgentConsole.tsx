@@ -154,7 +154,6 @@ function PiAgentConsole({
   );
   const [boardLinkError, setBoardLinkError] = useState("");
   const [chatImageOpen, setChatImageOpen] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadedIds = useRef(new Map<File, string>());
   const previews = useRef(new Set<string>());
   // A pane route still belongs to the first live conversation it observed.
@@ -488,14 +487,13 @@ function PiAgentConsole({
     setAttachmentPreview(null);
     setAttachmentError("");
   }
-  function selectImages(files: FileList | Array<File> | null) {
-    if (!files) {
+  function selectImages(selected: Array<File>) {
+    if (!selected.length) {
       return;
     }
     if (send.isError) {
       send.reset();
     }
-    const selected = Array.from(files);
     const valid = selected.filter(
       (file) =>
         ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(file.type) &&
@@ -513,9 +511,6 @@ function PiAgentConsole({
       return { file, previewUrl };
     });
     setAttachments((current) => [...current, ...additions]);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
   }
   function changePrompt(text: string) {
     if (send.isError) {
@@ -851,15 +846,6 @@ function PiAgentConsole({
                   ))}
                 </div>
               ) : null}
-              <input
-                ref={fileInputRef}
-                className={a11yStyles["sr-only"]}
-                type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp"
-                multiple
-                disabled={composerSending}
-                onChange={(event) => selectImages(event.target.files)}
-              />
               <ConversationCompaction
                 settings={{
                   pane: agent.pane_id,
@@ -917,8 +903,7 @@ function PiAgentConsole({
                     sending={composerSending}
                     canSend={canSend}
                     canAttach={attachments.length < MAX_IMAGES}
-                    onAttach={() => fileInputRef.current?.click()}
-                    onPasteImages={selectImages}
+                    onAttachImages={selectImages}
                     canOpenBoard={Boolean(
                       snapshot?.version === 2 &&
                       !live.error &&

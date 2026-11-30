@@ -225,7 +225,9 @@ without waiting for a Pi receipt or comparing message text. Failed or uncertain
 forwarding keeps the visible draft; there is no hidden recovery copy or automatic
 retry. Pi's working/idle state gates the next send independently.
 Stop invokes Pi's abort method and then observes events. Attach up to ten PNG,
-JPEG, GIF or WebP images (10 MiB each), including image-only messages. Tap a draft
+JPEG, GIF or WebP images (10 MiB each), including image-only messages. Use **Attach images**
+to choose existing images or take a photo. On devices that support camera capture, **Take a photo**
+opens the native camera; other browsers may open a file picker instead. Tap a draft
 thumbnail or a sent image to preview that batch in a gallery; use Previous/Next or
 Left/Right arrow keys to cycle, and Escape or Close to return without changing the draft. Conversation
 paths page long histories with short previews, whole-session search, labels and
