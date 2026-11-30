@@ -461,7 +461,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     );
     await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(scene));
     const map = page.getByRole("img", { name: "Mini Map" });
-    const containsCard = () =>
+    const preview = () =>
       map.evaluate((el) => {
         const canvas = el.closest("canvas");
         if (!canvas) {
@@ -470,14 +470,22 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
         const pixels = canvas
           .getContext("2d")!
           .getImageData(0, 0, canvas.width, canvas.height).data;
+        // The fixture's only node is red. Any other paint is viewport chrome.
+        let card = false,
+          outline = false;
         for (let i = 0; i < pixels.length; i += 4) {
-          if (pixels[i] > pixels[i + 1] + 20) {
-            return true;
+          if (pixels[i + 3] > 16) {
+            if (pixels[i] > pixels[i + 1] + 20) {
+              card = true;
+            } else {
+              outline = true;
+            }
           }
         }
-        return false;
+        return { card, outline, unshadedCorner: pixels[3] === 0 };
       });
-    await expect.poll(containsCard).toBe(true);
+    const fitted = { card: true, outline: false, unshadedCorner: true };
+    await expect.poll(preview).toEqual(fitted);
     const box = await map.boundingBox();
     if (!box) {
       throw new Error("Missing minimap");
@@ -493,10 +501,13 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     await page.mouse.move(box.x + 80, box.y + 75, { steps: 6 });
     await page.mouse.up();
     await expect.poll(async () => (await camera()).x).toBeLessThan(before.x);
+    await expect.poll(preview).toEqual({ ...fitted, outline: true });
     await page.mouse.wheel(0, 180);
     await expect.poll(async () => (await camera()).zoom).toBeLessThan(before.zoom);
+    await page.getByRole("button", { name: "Fit View" }).click();
+    await expect.poll(preview).toEqual(fitted);
     await page.evaluate((raw) => window.flowTest.setScene(JSON.parse(raw)), JSON.stringify(empty));
-    await expect.poll(containsCard).toBe(false);
+    await expect.poll(preview).toEqual({ ...fitted, card: false });
     expect(await page.evaluate(() => window.flowTest.changes.length)).toBe(0);
   });
 

@@ -105,11 +105,11 @@ export function BoardMiniMap() {
         ctx.fillStyle = b.color;
         ctx.fillRect(ox + b.x / units, oy + b.y / units, b.w / units, b.h / units);
       }
-      ctx.beginPath();
-      ctx.rect(0, 0, width, height);
-      ctx.rect(ox + x / units, oy + y / units, w / units, h / units);
-      ctx.fillStyle = "rgba(240, 240, 240, 0.6)";
-      ctx.fill("evenodd");
+      if (scene.left < x || scene.top < y || scene.right > x + w || scene.bottom > y + h) {
+        ctx.strokeStyle = "#596b85";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(ox + x / units, oy + y / units, w / units, h / units);
+      }
     };
     function schedule() {
       if (!frame && visible) {
