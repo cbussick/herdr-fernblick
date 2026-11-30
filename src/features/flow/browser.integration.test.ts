@@ -422,6 +422,15 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     const fit = nav.getByRole("button", { name: "Fit View" });
     const zoomIn = nav.getByRole("button", { name: "Zoom In" });
     const zoomOut = nav.getByRole("button", { name: "Zoom Out" });
+    const expectCornerSpacing = async () => {
+      const canvas = (await page.getByTestId("canvas").boundingBox())!;
+      const group = (await nav.boundingBox())!;
+      const right = canvas.x + canvas.width - (group.x + group.width);
+      const bottom = canvas.y + canvas.height - (group.y + group.height);
+      expect(right).toBeCloseTo(15, 0);
+      expect(bottom).toBeCloseTo(right, 0);
+    };
+    await expectCornerSpacing();
     const desktopMap = (await map.boundingBox())!,
       icons = (await fit.boundingBox())!;
     expect(desktopMap.x - (icons.x + icons.width)).toBeCloseTo(12, 0);
@@ -430,9 +439,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     try {
       await page.setViewportSize({ width: 390, height: 844 });
       expect(await map.isVisible()).toBe(false);
-      const canvas = (await page.getByTestId("canvas").boundingBox())!,
-        button = (await fit.boundingBox())!;
-      expect(canvas.x + canvas.width - button.x - button.width).toBeCloseTo(15, 0);
+      await expectCornerSpacing();
       await page.getByRole("button", { name: "Draw", exact: true }).click();
       await zoomIn.click();
       await zoomOut.click();
