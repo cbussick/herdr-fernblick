@@ -11,6 +11,7 @@ import {
   createTabRequestSchema,
   createWorkspaceRequestSchema,
   moveWorkspaceRequestSchema,
+  workspaceFoldersRequestSchema,
   keyRequestSchema,
   paneInputRequestSchema,
   renameAgentRequestSchema,
@@ -36,6 +37,8 @@ import { liveEvents } from "../pi/liveEvents.js";
 import type { BoardStore } from "../boards/storage.js";
 import { BoardError } from "../boards/storage.js";
 import { createBoardRoutes } from "./boardRoutes.js";
+import { HttpError } from "./HttpError.js";
+import { listWorkspaceFolders } from "./workspaceFolders.js";
 import {
   targetSchema as chatTargetSchema,
   sendInputSchema,
@@ -163,15 +166,6 @@ function requireSameOrigin(request: IncomingMessage) {
   const originUrl = new URL(origin);
   if (originUrl.host !== host) {
     throw new HttpError(403, "Cross-origin request rejected");
-  }
-}
-
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
   }
 }
 
@@ -343,6 +337,14 @@ async function handleApi(
     const body = createAgentRequestSchema.parse(await readJson(request));
     const agent = await service.createPiAgent(body.workspaceId, body.name, body.tabLabel);
     sendJson(response, 201, { agent });
+    return true;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/workspaces/folders") {
+    response.setHeader("Cache-Control", "private, no-store");
+    requireSameOrigin(request);
+    const { path } = workspaceFoldersRequestSchema.parse(await readJson(request));
+    sendJson(response, 200, await listWorkspaceFolders(path));
     return true;
   }
 

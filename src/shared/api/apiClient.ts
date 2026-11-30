@@ -15,6 +15,7 @@ import {
   moveWorkspaceRequestSchema,
   moveWorkspaceResponseSchema,
   createWorkspaceResponseSchema,
+  workspaceFoldersResponseSchema,
   createTabRequestSchema,
   createTabResponseSchema,
   terminalOutputSchema,
@@ -175,6 +176,16 @@ export async function createAgent(input: CreateAgentRequest) {
     body: JSON.stringify(createAgentRequestSchema.parse(input)),
   });
   return createAgentResponseSchema.parse(body).agent;
+}
+
+export async function getWorkspaceFolders(path: string | undefined, signal: AbortSignal) {
+  const body = await request("/api/workspaces/folders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+    signal,
+  });
+  return workspaceFoldersResponseSchema.parse(body);
 }
 
 export async function createWorkspace(input: CreateWorkspaceRequest) {

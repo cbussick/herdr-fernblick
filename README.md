@@ -10,6 +10,15 @@ When creating an agent, **Create a new workspace** keeps the agent draft intact.
 Creating the workspace returns to that draft with the new workspace selected;
 canceling returns without changing the selection. Confirm **Create agent** to
 start Pi. Standalone workspace creation still creates only a workspace and shell.
+
+In **New workspace**, type a working directory or choose **Browse folders**.
+The picker opens at the entered absolute path, or the backend user’s home folder
+if none is entered. Navigate up or into a folder, then choose **Use this folder**
+to fill the field. Nothing is created until you confirm **Create workspace**.
+Browsing exposes folder names (including hidden folders) accessible to the
+backend user on the VPS, not files or folders on your device. Directory links
+are omitted from listings; you can still enter their paths manually.
+
 New shell tabs also accept an optional name; leave it blank to use Herdr's next
 tab number.
 

@@ -15,7 +15,7 @@ for (const [engine, browserType] of [
       ["ipad", 834, 1194],
       ["desktop", 1440, 1000],
     ]) {
-      const page = await browser.newPage({ viewport: { width, height } });
+      const page = await browser.newPage({ viewport: { width, height }, serviceWorkers: "block" });
       const errors = [];
       const agentRequests = [];
       let failWorkspace = true;
@@ -35,6 +35,21 @@ for (const [engine, browserType] of [
               ],
             },
           });
+        } else if (path === "/api/workspaces/folders" && request.method() === "POST") {
+          const { path: folder = "/projects" } = request.postDataJSON();
+          if (folder === "/missing") {
+            await route.fulfill({ status: 404, json: { error: "Folder unavailable" } });
+          } else {
+            assert.ok(["/projects", "/projects/new"].includes(folder));
+            await route.fulfill({
+              json: {
+                path: folder,
+                parent: folder === "/projects" ? "/" : "/projects",
+                folders: folder === "/projects" ? ["new"] : [],
+                truncated: false,
+              },
+            });
+          }
         } else if (path === "/api/workspaces" && request.method() === "POST") {
           assert.deepEqual(request.postDataJSON(), { label: "New project", cwd: "/projects/new" });
           if (failWorkspace) {
@@ -87,7 +102,30 @@ for (const [engine, browserType] of [
 
       await openWorkspace();
       await workspaceDialog.getByLabel("Workspace name", { exact: true }).fill("New project");
-      await workspaceDialog.getByLabel("Working directory", { exact: true }).fill("/projects/new");
+      const cwd = workspaceDialog.getByLabel("Working directory", { exact: true });
+      const browse = workspaceDialog.getByRole("button", { name: "Browse folders" });
+      const picker = page.getByRole("dialog", { name: "Choose a folder", exact: true });
+      await cwd.fill("/missing");
+      await browse.click();
+      await picker.getByRole("alert").waitFor();
+      assert.equal(
+        await picker.getByRole("button", { name: "Use this folder" }).isEnabled(),
+        false,
+      );
+      await picker.getByRole("button", { name: "Go to home folder" }).click();
+      await picker.getByRole("button", { name: "new", exact: true }).click();
+      await picker.getByText("No subfolders.").waitFor();
+      await page.keyboard.press("Escape");
+      assert.equal(await cwd.inputValue(), "/missing");
+      assert.equal(await browse.evaluate((node) => node === document.activeElement), true);
+      await cwd.fill("");
+      await browse.click();
+      const openChild = () => picker.getByRole("button", { name: "new", exact: true }).click();
+      await openChild();
+      await picker.getByRole("button", { name: "Up one level" }).click();
+      await openChild();
+      await picker.getByRole("button", { name: "Use this folder" }).click();
+      assert.equal(await cwd.inputValue(), "/projects/new");
       await workspaceDialog.getByRole("button", { name: "Create workspace", exact: true }).click();
       await workspaceDialog.getByRole("alert").waitFor();
       assert.equal(await workspaceDialog.getByRole("alert").textContent(), "Directory unavailable");
@@ -115,10 +153,10 @@ for (const [engine, browserType] of [
         { name: "my-agent", tabLabel: "My tab", workspaceId: "w2" },
       ]);
       await agentForm.getByRole("button", { name: "Cancel", exact: true }).click();
-      assert.equal(await agentDialog.evaluate((node) => node.open), false);
+      await agentDialog.waitFor({ state: "hidden" });
       assert.deepEqual(errors, []);
       report(
-        `${engine} ${device}: cancel, Escape, retry, draft, selection, explicit confirmation passed`,
+        `${engine} ${device}: folder browsing, cancel, Escape, retry, draft, selection, explicit confirmation passed`,
       );
       await page.close();
     }

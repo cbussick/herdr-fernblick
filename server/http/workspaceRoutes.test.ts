@@ -1,8 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import type { Server as HttpServer } from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { HerdrClient } from "../herdr/HerdrClient.js";
 import { HerdrService } from "../herdr/herdrService.js";
@@ -63,6 +63,50 @@ afterEach(async () => {
     socketServer.close(() => done());
   });
   await rm(directory, { recursive: true, force: true });
+});
+
+function browse(path: string, origin = base) {
+  return fetch(`${base}/api/workspaces/folders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: origin },
+    body: JSON.stringify({ path }),
+  });
+}
+
+it("lists only immediate directories and never calls Herdr while browsing", async () => {
+  const root = join(directory, "fixture");
+  await mkdir(join(root, "API & tools", "nested"), { recursive: true });
+  await mkdir(join(root, ".worktrees"));
+  await mkdir(join(root, "Another project"));
+  await writeFile(join(root, "notes.txt"), "not exposed");
+  await symlink(join(root, "API & tools"), join(root, "link"));
+  const response = await browse(root);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect(await response.json()).toEqual({
+    path: root,
+    parent: dirname(root),
+    folders: ["Another project", "API & tools", ".worktrees"],
+    truncated: false,
+  });
+  const leaf = join(root, "API & tools", "nested");
+  expect(await (await browse(leaf)).json()).toEqual({
+    path: leaf,
+    parent: dirname(leaf),
+    folders: [],
+    truncated: false,
+  });
+  expect(requests).toEqual([]);
+});
+
+it("rejects foreign origins, invalid paths and unavailable folders", async () => {
+  expect((await browse(directory, "https://evil.invalid")).status).toBe(403);
+  expect((await browse("relative")).status).toBe(400);
+  expect((await browse("/invalid\0name")).status).toBe(400);
+  expect((await browse(join(directory, "missing"))).status).toBe(404);
+  await writeFile(join(directory, "file"), "not a directory");
+  expect((await browse(join(directory, "file"))).status).toBe(404);
+  expect(requests).toEqual([]);
 });
 
 function move(body: unknown, origin = base) {

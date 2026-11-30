@@ -124,8 +124,23 @@ export type SavedChat = z.infer<typeof savedChatSchema>;
 
 export const createAgentResponseSchema = z.object({ agent: agentSchema });
 
+// Paths are literal VPS paths, not shell input. In particular a trailing space
+// in a folder name must survive selection and workspace creation unchanged.
+const workspacePathSchema = z
+  .string()
+  .max(4096)
+  .startsWith("/")
+  .regex(/^[^\0\r\n]*$/);
+export const workspaceFoldersRequestSchema = z.object({ path: workspacePathSchema.optional() });
+export const workspaceFoldersResponseSchema = z.object({
+  path: workspacePathSchema,
+  parent: workspacePathSchema.nullable(),
+  folders: z.array(z.string()),
+  truncated: z.boolean(),
+});
+
 export const createWorkspaceRequestSchema = z.object({
-  cwd: z.string().trim().min(1).max(4096).startsWith("/"),
+  cwd: workspacePathSchema,
   label: z.string().trim().min(1).max(80),
 });
 
