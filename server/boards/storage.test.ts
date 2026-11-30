@@ -122,7 +122,7 @@ it("keeps an ordered directory across restarts and deletes the conversation's ta
   );
   await store.changeTab(key, "Overview renamed", root.id, validate);
   for (const tab of [a, b]) {
-    await store.open(await store.ownedKey(key, tab.id, validate));
+    await store.open(key, validate, tab.id);
   }
   store.close();
   store = new BoardStore(directory);
@@ -133,10 +133,70 @@ it("keeps an ordered directory across restarts and deletes the conversation's ta
   expect(await readdir(directory)).not.toContain(`${root.id}.tabs.json`);
   await expect(store.read(a.id)).rejects.toThrow("not found");
 });
+it("removes only the chosen tab and snapshots; deleted and lazy IDs cannot reopen after restart", async () => {
+  const key = "session-key";
+  const keep = await store.changeTab(key, "Keep", undefined, validate);
+  const lazy = await store.changeTab(key, "Never opened", undefined, validate);
+  const preserved = await store.open(key, validate, keep.id);
+  const snapshot = await store.capture(boardId, 0, png);
+  await store.deleteTab(key, lazy.id, validate);
+  expect(await store.deleteTab(key, boardId, validate)).toEqual({
+    deletedBoardId: boardId,
+    nextBoardId: keep.id,
+  });
+  expect(await readdir(directory)).not.toContain(`${boardId}.${snapshot.id}.snapshot.json`);
+  await expect(store.readSnapshot(boardId, snapshot.id)).rejects.toMatchObject({ status: 404 });
+  store.close();
+  store = new BoardStore(directory);
+  for (const id of [boardId, lazy.id]) {
+    await expect(store.open(key, validate, id)).rejects.toMatchObject({ status: 403 });
+    await expect(store.deleteTab(key, id, validate)).rejects.toMatchObject({ status: 403 });
+  }
+  expect(await store.open(key)).toEqual(preserved);
+  const last = await store.deleteTab(key, keep.id, validate);
+  expect(last.nextBoardId).not.toBe(keep.id);
+  expect(await store.open(key)).toMatchObject({
+    id: last.nextBoardId,
+    scene: blank(),
+    revision: 0,
+  });
+});
+
+it("rejects single-board deletion without active collection edit authority or explicit ownership", async () => {
+  const key = "session-key";
+  const fields = { selectedBoardId: boardId };
+  const standalone = await active("edit");
+  await expect(store.handle(request(standalone, "delete", fields), validate)).rejects.toThrow(
+    "directory access",
+  );
+  for (const mode of ["read", "edit"] as const) {
+    const grant = store.grant(boardId, owner, mode, 0, "request", { key, pinned: true });
+    await expect(store.handle(request(grant, "delete", fields), validate)).rejects.toThrow(
+      "not active",
+    );
+    await store.handle(request(grant, "activate"), validate);
+    if (mode === "read") {
+      await expect(store.handle(request(grant, "delete", fields), validate)).rejects.toThrow(
+        "read-only",
+      );
+    } else {
+      await expect(store.handle(request(grant, "delete"), validate)).rejects.toThrow();
+      await expect(
+        store.handle(request(grant, "delete", { selectedBoardId: "c".repeat(64) }), validate),
+      ).rejects.toThrow("does not belong");
+    }
+    store.revoke(grant.grantId);
+    await expect(store.handle(request(grant, "delete", fields), validate)).rejects.toThrow(
+      "revoked",
+    );
+  }
+  expect(await store.listTabs(key)).toHaveLength(1);
+});
+
 it("never borrows observations or operation receipts from another tab", async () => {
   const key = "session-key";
   const tab = await store.changeTab(key, "Other", undefined, validate);
-  await store.open(await store.ownedKey(key, tab.id, validate));
+  await store.open(key, validate, tab.id);
   const scene = { ...blank(), elements: [rectangle()] };
   for (const id of [boardId, tab.id]) {
     await store.save(id, 0, scene, validate);

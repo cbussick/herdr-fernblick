@@ -8,7 +8,7 @@ import { ApiError } from "../../shared/api/apiClient";
 import type { BoardImageQuality } from "../../../packages/pi-live-chat/boardImageExport";
 import { boardApi } from "./boardApi";
 import type { BoardEvent } from "./boardApi";
-import { draftStore } from "./draftStore";
+import { draftStore, removeWhiteboardDrafts } from "./draftStore";
 import type { DraftStore, LocalDraft } from "./draftStore";
 import { canonical, mergeScene } from "./mergeScene";
 
@@ -16,6 +16,8 @@ export interface BoardView {
   loading: boolean;
   board?: BoardState;
   tabs?: Array<BoardTab>;
+  redirectId?: string | null;
+  missing?: boolean;
   scene?: BoardScene;
   recovery?: BoardScene;
   instruction: string;
@@ -46,6 +48,7 @@ export class BoardController {
   private listeners = new Set<() => void>();
   private abort = new AbortController();
   private disposed = false;
+  private discardDraft = false;
   private timer?: ReturnType<typeof setTimeout>;
   private closeEvents?: () => void;
   private pendingSave?: Promise<void>;
@@ -138,6 +141,9 @@ export class BoardController {
     if (this.disposed) {
       return;
     }
+    if (this.state.redirectId !== undefined) {
+      return;
+    }
     this.initialized = true;
     this.connectEvents();
     this.schedule();
@@ -157,7 +163,7 @@ export class BoardController {
             error: "Whiteboard disconnected. You can keep drawing; sharing is paused.",
           });
         },
-        this.selectedId,
+        this.state.board?.id ?? this.selectedId,
       );
     } catch (error) {
       this.patch({ connected: false, error: message(error) });
@@ -165,6 +171,12 @@ export class BoardController {
   }
   private event(event: BoardEvent) {
     if (this.disposed) {
+      return;
+    }
+    if (event.type === "deleted") {
+      if (event.boardId === this.state.board?.id) {
+        this.deleted(event.boardId, event.nextBoardId);
+      }
       return;
     }
     if (event.type === "unavailable") {
@@ -247,6 +259,27 @@ export class BoardController {
   renameTab(id: string, title: string) {
     return this.api.renameTab(this.pane, this.target, id, title, this.abort.signal);
   }
+  async deleteTab(id: string) {
+    if (this.disposed || this.state.board?.id !== id) {
+      throw new Error("The selected whiteboard has changed.");
+    }
+    const result = await this.api.deleteTab(this.pane, this.target, id, this.abort.signal);
+    this.deleted(result.deletedBoardId, result.nextBoardId);
+  }
+  private deleted(id: string, nextId: string) {
+    if (this.disposed) {
+      return;
+    }
+    this.patch({ connected: false, redirectId: this.selectedId ? null : nextId });
+    // Stop all writers before removing this board's drafts (not the session's).
+    this.dispose(false);
+    void this.persistence
+      .catch(() => {})
+      .then(() => removeWhiteboardDrafts(null, [id]))
+      .catch(() => {
+        // IndexedDB may be unavailable; stable IDs keep stale drafts isolated.
+      });
+  }
   async refresh() {
     if (this.pendingRead) {
       return this.pendingRead;
@@ -264,6 +297,11 @@ export class BoardController {
         if (this.disposed) {
           return;
         }
+        if (!this.selectedId && board.original === false) {
+          // A promoted tab still owns its original, board-specific draft.
+          this.patch({ connected: false, redirectId: board.id });
+          return;
+        }
         try {
           this.accept(board);
         } catch (error) {
@@ -274,7 +312,11 @@ export class BoardController {
         }
         this.schedule();
       } catch (error) {
-        this.patch({ connected: false, error: message(error) });
+        this.patch({
+          connected: false,
+          error: message(error),
+          missing: error instanceof ApiError && error.code === "board_missing",
+        });
       }
     };
     this.pendingRead = run().finally(() => {
@@ -339,7 +381,7 @@ export class BoardController {
   }
   private persist() {
     const { board, scene, instruction, dirty, recovery } = this.state;
-    if (!board || !scene) {
+    if (this.discardDraft || !board || !scene) {
       return;
     }
     this.queuedDraft = {
@@ -587,11 +629,16 @@ export class BoardController {
     this.patch({ board: { ...current, access: null } });
     await this.refresh();
   }
-  dispose() {
+  dispose(keepDraft = true) {
     if (this.disposed) {
       return;
     }
-    this.persist();
+    if (keepDraft) {
+      this.persist();
+    } else {
+      this.discardDraft = true;
+      this.queuedDraft = undefined;
+    }
     this.disposed = true;
     clearTimeout(this.timer);
     this.abort.abort();

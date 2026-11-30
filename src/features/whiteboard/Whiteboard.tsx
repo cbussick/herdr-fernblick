@@ -132,7 +132,12 @@ function WhiteboardSession({
   if (state.tabs && state.tabs !== lastTabs) {
     setLastTabs(state.tabs);
   }
-  const selected = controller.selectedId ?? tabs[0]?.id;
+  useEffect(() => {
+    if (state.redirectId !== undefined) {
+      select(state.redirectId ?? undefined);
+    }
+  }, [state.redirectId, select]);
+  const selected = controller.selectedId ?? state.board?.id ?? tabs[0]?.id;
   const currentTab = tabs.find((tab) => tab.id === selected);
   const otherActivity =
     agentState === "working" && tabs.find((tab) => tab.agentWorking && tab.id !== selected);
@@ -371,6 +376,32 @@ function WhiteboardSession({
       }
     }
   }
+  async function deleteTab(tab: BoardTab) {
+    if (
+      operation.current ||
+      !window.confirm(
+        `Permanently delete “${tab.title}” and its saved snapshots? This cannot be undone.${tabs.length === 1 ? " A new blank Overview will take its place." : ""}`,
+      )
+    ) {
+      return;
+    }
+    operation.current = true;
+    setWorking(true);
+    setError("");
+    try {
+      await controller.deleteTab(tab.id);
+    } catch (error_) {
+      if (active.current && controller.state.redirectId === undefined) {
+        setError(error_ instanceof Error ? error_.message : "Could not delete whiteboard");
+      }
+    } finally {
+      operation.current = false;
+      if (active.current) {
+        setWorking(false);
+      }
+    }
+  }
+
   async function promptBoard() {
     if (
       operation.current ||
@@ -487,6 +518,7 @@ function WhiteboardSession({
               agentWorking={agentState === "working"}
               onSelect={(tab) => void changeTab(tab)}
               onCreate={() => void changeTab()}
+              onDelete={(tab) => void deleteTab(tab)}
               onRename={(id, title) => void changeTab(undefined, { id, title })}
             />
             <div
@@ -664,7 +696,12 @@ function WhiteboardSession({
                     ) : null}
                   </div>
                 ) : null}
-                {!state.connected && !state.conflict && !state.loading ? (
+                {state.missing && controller.selectedId ? (
+                  <button type="button" onClick={() => select(undefined)}>
+                    Open first whiteboard
+                  </button>
+                ) : null}
+                {!state.connected && !state.conflict && !state.loading && !state.missing ? (
                   <div className={styles.recovery}>
                     <button type="button" onClick={() => void controller.refresh()}>
                       Reconnect board

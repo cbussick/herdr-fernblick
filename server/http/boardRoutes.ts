@@ -169,7 +169,7 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
       return true;
     }
     const route = url.pathname.match(
-      /^\/api\/agents\/([^/]+)\/board(?:\/(save|send|prompt|revoke|events|export|list|create|rename))?$/,
+      /^\/api\/agents\/([^/]+)\/board(?:\/(save|send|prompt|revoke|events|export|list|create|rename|delete))?$/,
     );
     if (!route) {
       return false;
@@ -188,10 +188,9 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
       const target = targetSchema.parse(Object.fromEntries(url.searchParams));
       const ctx = await context(pane, target);
       const id = url.searchParams.get("boardId");
-      if (id !== null) {
-        ctx.id = boardIdSchema.parse(id);
-      }
-      await boards.open(await boards.ownedKey(ctx.key, ctx.id, ctx.validate), ctx.validate);
+      ctx.id = (
+        await boards.open(ctx.key, ctx.validate, id === null ? undefined : boardIdSchema.parse(id))
+      ).id;
       ctx.validate();
       response.writeHead(200, {
         "Content-Type": "text/event-stream",
@@ -221,8 +220,15 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
         dirty = false;
         try {
           ctx.validate();
-          const state = await boards.read(ctx.id);
           const tabs = await boards.listTabs(ctx.key, ctx.validate);
+          ctx.validate();
+          if (!tabs.some((tab) => tab.id === ctx.id)) {
+            response.end(
+              `data: ${JSON.stringify({ type: "deleted", boardId: ctx.id, nextBoardId: tabs[0].id })}\n\n`,
+            );
+            return;
+          }
+          const state = await boards.read(ctx.id);
           ctx.validate();
           if (closed) {
             return;
@@ -234,7 +240,10 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
             blockedAt = Date.now();
           }
         } catch (error) {
-          unavailable(error);
+          // A directory notification during read may have removed the scene.
+          if (!dirty || !(error instanceof BoardError && error.status === 404)) {
+            unavailable(error);
+          }
         } finally {
           reading = false;
           if (dirty && !blocked && !closed) {
@@ -303,15 +312,19 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
       json(response, await boards.changeTab(ctx.key, title, id, ctx.validate));
       return true;
     }
+    if (action === "delete") {
+      const { boardId } = ownedSchema.parse(raw);
+      const result = await boards.deleteTab(ctx.key, boardId, ctx.validate);
+      bridge.boardDeleted(boardId);
+      json(response, result);
+      return true;
+    }
     if (!action) {
-      const id =
-        openSchema.extend({ boardId: boardIdSchema.optional() }).parse(raw).boardId ?? ctx.id;
-      const state = await boards.open(
-        await boards.ownedKey(ctx.key, id, ctx.validate),
-        ctx.validate,
-      );
+      const id = openSchema.extend({ boardId: boardIdSchema.optional() }).parse(raw).boardId;
+      const state = await boards.open(ctx.key, ctx.validate, id);
       ctx.validate();
-      json(response, state);
+      // Only the original overview uses the legacy unqualified browser draft key.
+      json(response, { ...state, original: state.id === ctx.id });
       return true;
     }
     const owned = ownedSchema.parse(raw);

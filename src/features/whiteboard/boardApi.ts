@@ -47,6 +47,7 @@ const boardEventSchema = z.discriminatedUnion("type", [
     lastAuthor: z.string(),
     snapshots: z.number().int().min(0).max(128).optional(),
   }),
+  z.object({ type: z.literal("deleted"), boardId: boardIdSchema, nextBoardId: boardIdSchema }),
   z.object({ type: z.literal("unavailable"), reason: z.string() }),
 ]);
 export type BoardEvent = z.infer<typeof boardEventSchema>;
@@ -154,6 +155,13 @@ export const boardApi = {
   async createTab(pane: string, target: BoardTarget, signal: AbortSignal) {
     return boardTabSchema.parse(await post(pane, "/create", { target }, signal));
   },
+  async deleteTab(pane: string, target: BoardTarget, boardId: string, signal: AbortSignal) {
+    return z
+      .object({ deletedBoardId: z.literal(boardId), nextBoardId: boardIdSchema })
+      .parse(
+        await post(pane, "/delete", { target, boardId: boardIdSchema.parse(boardId) }, signal),
+      );
+  },
   async renameTab(
     pane: string,
     target: BoardTarget,
@@ -164,9 +172,9 @@ export const boardApi = {
     return boardTabSchema.parse(await post(pane, "/rename", { target, boardId, title }, signal));
   },
   async open(pane: string, target: BoardTarget, signal?: AbortSignal, boardId?: string) {
-    const state = boardStateSchema.parse(
-      await post(pane, "", { target: boardTargetSchema.parse(target), boardId }, signal),
-    );
+    const state = boardStateSchema
+      .extend({ original: z.boolean().optional() })
+      .parse(await post(pane, "", { target: boardTargetSchema.parse(target), boardId }, signal));
     if (boardId && state.id !== boardId) {
       throw new Error("Server opened a different board. Reload Fernblick before editing.");
     }

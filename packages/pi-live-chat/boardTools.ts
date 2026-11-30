@@ -47,6 +47,7 @@ const names = new Set([
   "board_list",
   "board_create",
   "board_rename",
+  "board_delete",
 ]);
 const catalogParameters = z.object({}).strict();
 const readParameters = boardRequestSchema
@@ -60,6 +61,7 @@ const applyParameters = boardRequestSchema
   .strict();
 const createParameters = z.object({ title: boardTitleSchema }).strict();
 const renameParameters = createParameters.extend({ boardId: boardIdSchema });
+const deleteParameters = z.object({ boardId: boardIdSchema }).strict();
 const MAX_RESULT_BYTES = 512 * 1024;
 
 export interface BoardConnection {
@@ -214,6 +216,19 @@ export class BoardTools {
         execute: async (_id, params, signal, _update, ctx) => {
           const { boardId: selectedBoardId, title } = renameParameters.parse(params);
           return this.execute("rename", { selectedBoardId, title }, signal, ctx, authorizedScope);
+        },
+      },
+      {
+        name: "board_delete",
+        label: "Delete whiteboard",
+        description:
+          "Permanently delete one board and its saved snapshots, not the chat. Only use when the user explicitly asks to delete that board. Use its stable boardId; list boards and ask if the target is ambiguous. Deleting the last board leaves a fresh blank Overview. After an uncertain outcome inspect board_list; never blindly retry.",
+        parameters: z.toJSONSchema(deleteParameters),
+        executionMode: "sequential",
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+        execute: async (_id, params, signal, _update, ctx) => {
+          const { boardId: selectedBoardId } = deleteParameters.parse(params);
+          return this.execute("delete", { selectedBoardId }, signal, ctx, authorizedScope);
         },
       },
     ];
@@ -776,7 +791,7 @@ export class BoardTools {
   }
 
   private async execute(
-    action: "read" | "catalog" | "apply" | "list" | "create" | "rename",
+    action: "read" | "catalog" | "apply" | "list" | "create" | "rename" | "delete",
     fields: Partial<BoardRequest>,
     signal: AbortSignal | undefined,
     ctx: BoardToolContext,
@@ -829,6 +844,16 @@ export class BoardTools {
       throw new Error(
         "Whiteboard authorization ended during the request; inspect outcome before continuing",
       );
+    }
+    if (action === "delete" && fields.selectedBoardId === scope.grant.boardId) {
+      // This lease was anchored to the deleted scene. An unpinned conversation
+      // can acquire a new lease lazily; a panel request must not change targets.
+      if (scope.runId) {
+        scope.grantReady = false;
+        scope.granting = undefined;
+      } else {
+        this.revoke("The authorized whiteboard was deleted", false);
+      }
     }
     let image: { type: "image"; mimeType: "image/png"; data: string } | undefined;
     let summary = data;

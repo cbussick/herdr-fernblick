@@ -112,6 +112,7 @@ it("keeps connected tools available across long idle periods and settlement with
     "board_list",
     "board_create",
     "board_rename",
+    "board_delete",
   ]);
   expect(t.frames.map((f) => f.action)).toEqual(["begin"]);
   t.tools.settled();
@@ -158,6 +159,33 @@ it("discovers without opening a scene and sends explicit board IDs separately fr
   });
   t.reply(undefined, { revision: 0, elements: [] });
   await reading;
+});
+
+it("deletes only an explicit board ID under an active edit grant", async () => {
+  const t = setup();
+  await t.activate();
+  for (const params of [
+    {},
+    { boardId: "Overview" },
+    { boardId: t.grant.boardId, title: "extra" },
+  ]) {
+    await expect(t.run("board_delete", params)).rejects.toThrow();
+  }
+  expect(t.frames.map((frame) => frame.action)).toEqual(["activate"]);
+  const boardId = "b".repeat(64);
+  const pending = t.run("board_delete", { boardId });
+  expect(t.frames.at(-1)).toMatchObject({
+    action: "delete",
+    boardId: t.grant.boardId,
+    selectedBoardId: boardId,
+  });
+  t.reply(undefined, { deletedBoardId: boardId, nextBoardId: t.grant.boardId });
+  expect((await pending).content).toEqual([
+    {
+      type: "text",
+      text: JSON.stringify({ deletedBoardId: boardId, nextBoardId: t.grant.boardId }),
+    },
+  ]);
 });
 
 it("renames only an explicitly identified board with a valid title", async () => {
@@ -491,7 +519,7 @@ const apply = () => ({
 
 it("registers hidden/default-inactive tools and a hook without new input cannot grant access", async () => {
   const t = setup();
-  expect(t.pi.registerTool).toHaveBeenCalledTimes(6);
+  expect(t.pi.registerTool).toHaveBeenCalledTimes(7);
   await expect(t.run("board_components")).rejects.toThrow("No active");
   for (const tool of t.definitions.values()) {
     expect(tool).toMatchObject({ exposure: "hidden", defaultActive: false });
@@ -560,6 +588,7 @@ it("awaits activation, preserves unrelated tools, and keeps grant tokens out of 
     "board_list",
     "board_create",
     "board_rename",
+    "board_delete",
   ]);
   for (const tool of t.definitions.values()) {
     expect(tool).toMatchObject({ defaultActive: false, exposure: "direct" });
@@ -587,6 +616,8 @@ it("read-only grants expose both read tools and reject even direct invocation of
   expect(t.pi.getActiveTools()).not.toContain("board_apply");
   expect(t.definitions.get("board_components")?.exposure).toBe("direct");
   expect(t.definitions.get("board_rename")?.exposure).toBe("hidden");
+  expect(t.definitions.get("board_delete")?.exposure).toBe("hidden");
+  await expect(t.run("board_delete", { boardId: t.grant.boardId })).rejects.toThrow("read-only");
   await expect(t.run("board_rename", { boardId: t.grant.boardId, title: "New" })).rejects.toThrow(
     "read-only",
   );

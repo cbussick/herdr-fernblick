@@ -137,6 +137,7 @@ export const boardRequestSchema = z.object({
     "list",
     "create",
     "rename",
+    "delete",
     "read-tab",
     "apply-tab",
   ]),

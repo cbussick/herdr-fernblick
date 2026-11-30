@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   save: vi.fn(),
   revoke: vi.fn(),
+  deleteTab: vi.fn<typeof boardApi.deleteTab>(),
+  removeDrafts: vi.fn(),
   close: vi.fn(),
   events: vi.fn<typeof boardApi.events>(),
   upload: vi.fn(),
@@ -23,12 +25,22 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("react-dom", () => ({ createPortal: (children: ReactNode) => children }));
 vi.mock("./boardApi", () => ({
-  boardApi: { open: mocks.open, save: mocks.save, revoke: mocks.revoke, events: mocks.events },
+  boardApi: {
+    deleteTab: mocks.deleteTab,
+    open: mocks.open,
+    save: mocks.save,
+    revoke: mocks.revoke,
+    events: mocks.events,
+  },
 }));
 vi.mock("./draftStore", () => ({
+  removeWhiteboardDrafts: mocks.removeDrafts,
   draftStore: { read: async () => undefined, write: async () => {} },
 }));
-vi.mock("../../shared/api/apiClient", () => ({ uploadImage: mocks.upload }));
+vi.mock(import("../../shared/api/apiClient"), async (original) => ({
+  ...(await original()),
+  uploadImage: mocks.upload,
+}));
 vi.mock("../flow/FlowBoardEditor", async () => {
   const { useEffect, useState } = await import("react");
   return {
@@ -114,6 +126,43 @@ it("uses the editor Download control instead of adding a second header export bu
   expect(editor().props.onDownload).toBeTypeOf("function");
   expect(editor().props.downloadMenuOpen).toBe(false);
 });
+it("confirms the named board before deleting; cancellation keeps the selection and chat", async () => {
+  const id = board().id;
+  const next = "b".repeat(64);
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal("window", { confirm });
+  await act(async () =>
+    mocks.events.mock.lastCall![2]({
+      type: "changed",
+      revision: 1,
+      access: null,
+      lastAuthor: "human",
+      tabs: [
+        { id, title: "Design" },
+        { id: next, title: "Notes" },
+      ],
+    }),
+  );
+  const menuItem = button("Delete whiteboard…");
+  const remove = () => dispatchTestEvent(menuItem, "onClick");
+  await act(async () => remove());
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Design"));
+  expect(mocks.deleteTab).not.toHaveBeenCalled();
+  mocks.deleteTab.mockResolvedValue({ deletedBoardId: id, nextBoardId: next });
+  mocks.open.mockResolvedValue({ ...board(), id: next });
+  await act(async () => remove());
+  await flush();
+  expect(mocks.deleteTab).toHaveBeenCalledExactlyOnceWith(
+    "pane",
+    target,
+    id,
+    expect.any(AbortSignal),
+  );
+  expect(mocks.removeDrafts).toHaveBeenCalledWith(null, [id]);
+  expect(mocks.open.mock.lastCall?.[3]).toBe(next);
+  expect(props.onClose).not.toHaveBeenCalled();
+});
+
 it("identifies the agent and removes sharing, history and repeated permission explanations", async () => {
   await updateAccess({ mode: "edit", state: "active", expiresAt: Date.now() + 60_000 });
   const output = JSON.stringify(renderer.toJSON());

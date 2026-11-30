@@ -239,10 +239,16 @@
 }
 
 .tab-menu {
+  --menu-width: 12rem;
+
   position: fixed;
   inset: auto;
-  left: clamp(4px, calc(var(--tab-menu-right) - 8rem), calc(100% - 8rem - 4px));
-  width: 8rem;
+  left: clamp(
+    4px,
+    calc(var(--tab-menu-right) - var(--menu-width)),
+    calc(100% - var(--menu-width) - 4px)
+  );
+  width: var(--menu-width);
   margin: 0;
   padding: 4px;
   border: 1px solid var(--color-border);
@@ -262,6 +268,10 @@
   background: transparent;
   text-align: start;
   font: inherit;
+}
+
+.tab-menu button[data-destructive] {
+  color: var(--color-danger);
 }
 
 .tab-menu button:is(:hover, :focus-visible) {

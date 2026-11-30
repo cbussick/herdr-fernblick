@@ -43,7 +43,7 @@ const tabEntries = z
   .max(MAX_BOARD_TABS)
   .refine(
     (entries) =>
-      entries[0].token === null &&
+      !entries.slice(1).some((entry) => entry.token === null) &&
       new Set(entries.map((entry) => entry.token)).size === entries.length,
   );
 const childKey = (key: string, token: string) => JSON.stringify([key, "tab", token]);
@@ -285,7 +285,7 @@ export class BoardStore {
     const check = this.guard(authorize);
     check();
     const root = BoardStore.idFor(key);
-    return this.serial(root, async () => {
+    return this.serial(this.directoryChannel(key), async () => {
       const entries = await this.entries(key);
       let entry;
       if (id) {
@@ -306,20 +306,77 @@ export class BoardStore {
     });
   }
 
-  async ownedKey(key: string, id: string, authorize: () => void) {
+  async ownedKey(key: string, id: string | undefined, authorize: () => void) {
     authorize();
-    if (id === BoardStore.idFor(key)) {
-      return key;
-    }
     const entries = await this.entries(key);
     authorize();
-    const entry = entries.find((item) => this.tabId(key, item.token) === id);
-    requireBoard(entry?.token, 403, "Whiteboard does not belong to this conversation");
-    return childKey(key, entry.token);
+    const entry =
+      id === undefined ? entries[0] : entries.find((item) => this.tabId(key, item.token) === id);
+    if (!entry) {
+      throw new BoardError(
+        403,
+        "Whiteboard does not belong to this conversation.",
+        "board_missing",
+      );
+    }
+    return entry.token ? childKey(key, entry.token) : key;
   }
 
-  async open(sessionKey: string, authorize?: () => void): Promise<BoardState> {
+  // Check membership and materialize a lazy scene under the same directory lock
+  // as deletion. A delayed open must never recreate a deleted board's files.
+  async open(key: string, authorize?: () => void, id?: string) {
     const check = this.guard(authorize);
+    return this.serial(this.directoryChannel(key), async () =>
+      this.openScene(await this.ownedKey(key, id, check), check),
+    );
+  }
+
+  async deleteTab(key: string, id: string, authorize: () => void) {
+    validId(id);
+    const check = this.guard(authorize);
+    check();
+    return this.serial(this.directoryChannel(key), async () => {
+      const entries = await this.entries(key);
+      const remaining = entries.filter((entry) => this.tabId(key, entry.token) !== id);
+      requireBoard(
+        remaining.length < entries.length,
+        403,
+        "Whiteboard does not belong to this conversation",
+      );
+      if (!remaining.length) {
+        remaining.push({ token: randomUUID(), title: "Overview" });
+      }
+      return this.serial(id, async () => {
+        // Commit membership first. Never reuse the old ID, even for the last tab.
+        const snapshots = (await this.disk.names()).filter(
+          (name) => name.startsWith(id + ".") && name.endsWith(".snapshot.json"),
+        );
+        await this.disk.write(
+          `${BoardStore.idFor(key)}.tabs.json`,
+          Buffer.from(JSON.stringify(remaining)),
+          check,
+        );
+        for (const [grantId, record] of this.grants) {
+          if (record.grant.boardId === id) {
+            this.revoke(grantId);
+          } else {
+            record.observations.delete(id);
+            if (record.activityId === id) {
+              record.activityId = undefined;
+            }
+          }
+        }
+        this.notify(this.directoryChannel(key));
+        await this.disk.removeSnapshot(`${id}.json`);
+        for (const name of snapshots) {
+          await this.disk.removeSnapshot(name);
+        }
+        return { deletedBoardId: id, nextBoardId: this.tabId(key, remaining[0].token) };
+      });
+    });
+  }
+
+  private async openScene(sessionKey: string, check: () => void): Promise<BoardState> {
     check();
     const id = BoardStore.idFor(sessionKey);
     return this.serial(id, async () => {
@@ -670,7 +727,8 @@ export class BoardStore {
       if (
         request.action === "apply" ||
         request.action === "create" ||
-        request.action === "rename"
+        request.action === "rename" ||
+        request.action === "delete"
       ) {
         requireBoard(record.grant.mode === "edit", 403, "Board grant is read-only");
       }
@@ -682,6 +740,10 @@ export class BoardStore {
     }
     let boardId = request.boardId;
     const collection = record.collection;
+    if (request.action === "delete") {
+      requireBoard(collection, 403, "Board directory access not granted");
+      return this.deleteTab(collection.key, boardIdSchema.parse(request.selectedBoardId), check);
+    }
     if (request.action === "list" || request.action === "create" || request.action === "rename") {
       requireBoard(collection, 403, "Board directory access not granted");
       if (request.action === "list") {
@@ -706,8 +768,7 @@ export class BoardStore {
       if (!collection) {
         requireBoard(boardId === request.boardId, 403, "Board selection not authorized");
       } else if (request.selectedBoardId && boardId !== request.boardId) {
-        const key = await this.ownedKey(collection.key, boardId, check);
-        await this.open(key, check);
+        await this.open(collection.key, check, boardId);
       } else if (!request.selectedBoardId && !collection.pinned) {
         requireBoard(
           (await this.listTabs(collection.key, check)).length === 1,

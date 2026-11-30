@@ -175,6 +175,18 @@ export class LiveBridge {
       writeFrame(peer.socket, { type: "board-revoke", grantId: grant.grantId });
     }
   }
+  boardDeleted(id: string, initiator?: Peer) {
+    for (const peer of this.peers) {
+      if (peer.boardGrant?.boardId === id) {
+        if (peer === initiator) {
+          // Its successful delete reply retires this lease in the extension.
+          peer.boardGrant = undefined;
+        } else {
+          this.clearBoardAccess(peer);
+        }
+      }
+    }
+  }
   revokeBoardAccess(target: Target) {
     for (const peer of this.peers) {
       if (peer.snapshot && matchesTarget(peer.snapshot, target)) {
@@ -435,7 +447,9 @@ export class LiveBridge {
         ok: true,
         data,
       });
-      if (request.action === "revoke") {
+      if ("deletedBoardId" in result && typeof result.deletedBoardId === "string") {
+        this.boardDeleted(result.deletedBoardId, peer);
+      } else if (request.action === "revoke") {
         this.clearBoardAccess(peer);
       }
     } catch (error) {

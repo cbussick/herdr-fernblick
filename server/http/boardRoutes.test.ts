@@ -329,6 +329,42 @@ it("uses the same persisted tab directory from the browser and Pi; selecting a t
   expect((await post("revoke", { boardId: api.id })).status).toBe(200);
   expect((await rpc(grant, "create", { title: "No" })).ok).toBe(false);
 });
+it("deletes through Pi and HTTP, notifies the open board, and never reuses a deleted grant or ID", async () => {
+  const state = await open();
+  const notes = boardTabSchema.parse(await (await post("create", { title: "Notes" })).json());
+  const run = randomUUID();
+  await control("begin", run);
+  const { grant } = grantEnvelopeSchema.parse((await control("grant", run)).data);
+  expect(grant.boardId).toBe(state.id);
+  const query = new URLSearchParams({ ...targetOf(snapshot), boardId: state.id });
+  const abort = new AbortController();
+  try {
+    const events = await fetch(`${base}/api/agents/w1:p1/board/events?${query}`, {
+      signal: abort.signal,
+    });
+    const reader = requireValue(events.body).getReader();
+    await reader.read();
+    expect(await rpc(grant, "delete", { selectedBoardId: state.id })).toMatchObject({
+      ok: true,
+      data: { deletedBoardId: state.id, nextBoardId: notes.id },
+    });
+    const stream = await reader.read();
+    expect(new TextDecoder().decode(stream.value)).toContain('"type":"deleted"');
+  } finally {
+    abort.abort();
+  }
+  expect((await post("", { boardId: state.id })).status).toBe(403);
+  expect((await rpc(grant, "read")).ok).toBe(false);
+  const refreshed = grantEnvelopeSchema.parse((await control("grant", run)).data).grant;
+  expect(refreshed.boardId).toBe(notes.id);
+  expect((await open()).id).toBe(notes.id);
+  expect((await post("delete", { boardId: notes.id }, "http://other")).status).toBe(403);
+  expect((await post("delete", { boardId: "b".repeat(64) })).status).toBe(403);
+  expect((await post("delete", { boardId: notes.id })).status).toBe(200);
+  expect((await rpc(refreshed, "read")).ok).toBe(false);
+  expect((await open()).id).not.toBe(notes.id);
+});
+
 it("lists without a scene read and rejects an implicit terminal target once several boards exist", async () => {
   const run = randomUUID();
   expect((await control("begin", run)).ok).toBe(true);

@@ -9,6 +9,7 @@ interface Props {
   busy: boolean;
   agentWorking: boolean;
   onSelect: (tab: BoardTab) => void;
+  onDelete: (tab: BoardTab) => void;
   onCreate: () => void;
   onRename: (id: string, title: string) => void;
 }
@@ -19,10 +20,12 @@ function TabMenu({
   title,
   disabled,
   onRename,
+  onDelete,
 }: {
   title: string;
   disabled: boolean;
   onRename: () => void;
+  onDelete: () => void;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -99,7 +102,15 @@ function TabMenu({
         className={styles["tab-menu"]}
         onToggle={(event) => setOpen(event.newState === "open")}
         onKeyDown={(event) => {
-          if (event.key === "Escape" || event.key === "Tab") {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const items = Array.from(event.currentTarget.querySelectorAll("button"));
+            const index = items.indexOf(
+              event.currentTarget.querySelector("button:focus") ?? items[0],
+            );
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            items[(index + step + items.length) % items.length]?.focus();
+          } else if (event.key === "Escape" || event.key === "Tab") {
             if (event.key === "Escape") {
               event.preventDefault();
               event.stopPropagation();
@@ -120,6 +131,19 @@ function TabMenu({
         >
           Rename
         </button>
+        <button
+          type="button"
+          role="menuitem"
+          data-destructive
+          disabled={disabled}
+          onClick={() => {
+            menu.current?.hidePopover();
+            trigger.current?.focus();
+            onDelete();
+          }}
+        >
+          Delete whiteboard…
+        </button>
       </div>
     </>
   );
@@ -133,6 +157,7 @@ export function BoardTabs({
   onSelect,
   onCreate,
   onRename,
+  onDelete,
 }: Props) {
   const [editing, setEditing] = useState<string>();
   const [title, setTitle] = useState("");
@@ -203,7 +228,12 @@ export function BoardTabs({
               )}
             </button>
             {tab.id === selected && (
-              <TabMenu title={tab.title} disabled={busy || renaming} onRename={rename} />
+              <TabMenu
+                title={tab.title}
+                disabled={busy || renaming}
+                onRename={rename}
+                onDelete={() => onDelete(tab)}
+              />
             )}
           </div>
         ))}

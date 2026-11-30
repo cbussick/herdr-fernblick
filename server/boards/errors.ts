@@ -2,7 +2,7 @@ export class BoardError extends Error {
   constructor(
     public status: number,
     message: string,
-    public code?: "board_stale",
+    public code?: "board_stale" | "board_missing",
   ) {
     super(message);
     this.name = "BoardError";
