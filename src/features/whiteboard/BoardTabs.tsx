@@ -142,7 +142,7 @@ function TabMenu({
             onDelete();
           }}
         >
-          Delete whiteboard…
+          Delete
         </button>
       </div>
     </>

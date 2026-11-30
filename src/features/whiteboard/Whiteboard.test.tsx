@@ -143,7 +143,7 @@ it("confirms the named board before deleting; cancellation keeps the selection a
       ],
     }),
   );
-  const menuItem = button("Delete whiteboard…");
+  const menuItem = button("Delete");
   const remove = () => dispatchTestEvent(menuItem, "onClick");
   await act(async () => remove());
   expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Design"));
