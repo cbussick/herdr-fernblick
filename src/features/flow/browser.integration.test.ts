@@ -470,11 +470,14 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
         const pixels = canvas
           .getContext("2d")!
           .getImageData(0, 0, canvas.width, canvas.height).data;
-        // The fixture's only node is red. Any other paint is viewport chrome.
+        // The fixture's only node is red; the outline is opaque and the tint translucent.
         let card = false,
-          outline = false;
+          outline = false,
+          clear = false;
         for (let i = 0; i < pixels.length; i += 4) {
-          if (pixels[i + 3] > 16) {
+          if (pixels[i + 3] === 0) {
+            clear = true;
+          } else if (pixels[i + 3] > 230) {
             if (pixels[i] > pixels[i + 1] + 20) {
               card = true;
             } else {
@@ -482,9 +485,9 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
             }
           }
         }
-        return { card, outline, unshadedCorner: pixels[3] === 0 };
+        return { card, outline, clear, shadedCorner: pixels[3] > 0 };
       });
-    const fitted = { card: true, outline: false, unshadedCorner: true };
+    const fitted = { card: true, outline: false, clear: true, shadedCorner: false };
     await expect.poll(preview).toEqual(fitted);
     const box = await map.boundingBox();
     if (!box) {
@@ -501,7 +504,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     await page.mouse.move(box.x + 80, box.y + 75, { steps: 6 });
     await page.mouse.up();
     await expect.poll(async () => (await camera()).x).toBeLessThan(before.x);
-    await expect.poll(preview).toEqual({ ...fitted, outline: true });
+    await expect.poll(preview).toEqual({ ...fitted, outline: true, shadedCorner: true });
     await page.mouse.wheel(0, 180);
     await expect.poll(async () => (await camera()).zoom).toBeLessThan(before.zoom);
     await page.getByRole("button", { name: "Fit View" }).click();

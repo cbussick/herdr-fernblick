@@ -106,9 +106,15 @@ export function BoardMiniMap() {
         ctx.fillRect(ox + b.x / units, oy + b.y / units, b.w / units, b.h / units);
       }
       if (scene.left < x || scene.top < y || scene.right > x + w || scene.bottom > y + h) {
+        const viewport = [ox + x / units, oy + y / units, w / units, h / units] as const;
+        ctx.beginPath();
+        ctx.rect(0, 0, width, height);
+        ctx.rect(...viewport);
+        ctx.fillStyle = "rgba(160, 160, 160, 0.24)";
+        ctx.fill("evenodd");
         ctx.strokeStyle = "#596b85";
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(ox + x / units, oy + y / units, w / units, h / units);
+        ctx.strokeRect(...viewport);
       }
     };
     function schedule() {
