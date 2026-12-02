@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rm, symlink, truncate, writeFile } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { chromium } from "playwright";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createHttpServer } from "./server.js";
 import { HerdrService } from "../herdr/herdrService.js";
@@ -115,6 +116,82 @@ it.each([
   expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
 });
 
+const svg =
+  '\uFEFF<?xml version="1.0" encoding="UTF-8"?><!-- artwork -->\n' +
+  '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32">' +
+  '<style>rect { fill: #123456 }</style><rect width="48" height="32"/></svg>';
+
+it("serves the original SVG with a document sandbox on a direct request", async () => {
+  const path = join(directory, "moth.SVG");
+  await writeFile(path, svg);
+  const response = await image(path, { "Sec-Fetch-Site": "none", "Sec-Fetch-Dest": "document" });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Content-Type")).toBe("image/svg+xml; charset=utf-8");
+  expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  expect(response.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  const policy = response.headers.get("Content-Security-Policy")?.split(/;\s*/);
+  expect(policy).toContain("sandbox");
+  expect(policy).toContain("default-src 'none'");
+  expect(policy?.filter((directive) => directive.startsWith("script-src"))).toEqual([]);
+  expect(Buffer.from(await response.arrayBuffer())).toEqual(Buffer.from(svg));
+});
+
+it("decodes the SVG as an image and isolates the same URL opened as a document", async () => {
+  const path = join(directory, "moth.svg");
+  await writeFile(
+    path,
+    svg.replace("</svg>", '<image href="/texture.png" width="1" height="1"/></svg>'),
+  );
+  let textureRequests = 0;
+  server.on("request", (req) => {
+    if (req.url === "/texture.png") {
+      textureRequests++;
+    }
+  });
+  const src = imageSource(formatMessageText("![[moth.svg]]", directory));
+  expect(src).toBeDefined();
+  const url = base + src;
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.route(base + "/viewer", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<title>Viewer</title>" }),
+    );
+    await page.goto(base + "/viewer");
+    const dimensions = await page.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    }, url);
+    expect(dimensions).toEqual([48, 32]);
+    await page.goto(url);
+    expect(await page.evaluate(() => window.origin)).toBe("null");
+    expect(await page.locator("rect").evaluate((rect) => getComputedStyle(rect).fill)).toBe(
+      "rgb(18, 52, 86)",
+    );
+    expect(textureRequests).toBe(0);
+  } finally {
+    await browser.close();
+  }
+}, 30_000);
+
+it.each([
+  "not an SVG",
+  '<html><svg xmlns="http://www.w3.org/2000/svg"/></html>',
+  '<svg xmlns="urn:other"/>',
+  '<svg xmlns="http://www.w3.org/2000/svg"><g>',
+  '<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>',
+  '<?xml-stylesheet type="text/css" href="other.css"?><svg xmlns="http://www.w3.org/2000/svg"/>',
+])("rejects unsupported XML in an SVG file without returning its contents: %j", async (content) => {
+  const path = join(directory, "pretend.svg");
+  await writeFile(path, content);
+  const response = await image(path);
+  expect(response.status).toBe(415);
+  expect(response.headers.get("Content-Type")).toContain("application/json");
+});
+
 it("allows readable image symlinks without making a copy", async () => {
   const path = join(directory, "original.png");
   const alias = join(directory, "alias.png");
@@ -140,13 +217,15 @@ it.each([
   "private text",
   '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
   "<html>not an image</html>",
-])("rejects non-raster content %j without sending the file", async (content) => {
+])("rejects unsupported content in a PNG file without sending it: %j", async (content) => {
   const path = join(directory, "pretend.png");
   await writeFile(path, content);
   const response = await image(path);
   expect(response.status).toBe(415);
   expect(response.headers.get("Content-Type")).toContain("application/json");
-  expect(await response.json()).toEqual({ error: "Local image must be PNG, JPEG, GIF or WebP" });
+  expect(await response.json()).toEqual({
+    error: "Local image must be PNG, JPEG, GIF, WebP or a supported .svg file",
+  });
 });
 
 it("accepts 10 MiB but rejects larger files, directories, and FIFOs without blocking", async () => {

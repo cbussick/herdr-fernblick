@@ -153,12 +153,11 @@ export function formatMessageText(text: string, cwd?: string): Array<MessagePart
             : (webHref ?? fileHref);
       const labelStart = matchStart + (embed ? 3 : 2) + (separator === -1 ? 0 : separator + 1);
       const labelEnd = matchEnd - 2;
-      // Wiki embeds support the existing raster formats, not SVG or other
-      // document types. The backend still validates the actual local bytes.
-      const raster = /\.(?:png|jpe?g|gif|webp)$/i.test(
+      // Wiki embeds require an image suffix. The backend validates local bytes.
+      const imageTarget = /\.(?:png|jpe?g|gif|webp|svg)$/i.test(
         webHref ? new URL(webHref).pathname : (path ?? ""),
       );
-      if (href && labelStart < labelEnd && (!embed || raster)) {
+      if (href && labelStart < labelEnd && (!embed || imageTarget)) {
         parts.push(
           embed
             ? {

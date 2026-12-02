@@ -3,6 +3,7 @@ import { open } from "node:fs/promises";
 import { imageTypes } from "../../packages/pi-live-chat/images.js";
 import { MAX_IMAGE_BYTES } from "../../packages/pi-live-chat/protocol.js";
 import { isLocalImagePath } from "../../src/shared/localImages.js";
+import { isSvgPreview } from "./svgPreview.js";
 
 export class LocalImageError extends Error {
   constructor(
@@ -13,7 +14,8 @@ export class LocalImageError extends Error {
   }
 }
 
-const unsupported = () => new LocalImageError(415, "Local image must be PNG, JPEG, GIF or WebP");
+const unsupported = () =>
+  new LocalImageError(415, "Local image must be PNG, JPEG, GIF, WebP or a supported .svg file");
 
 // Read the original on every request. No uploads, copies, path registry or cache.
 // Symlinks and all readable directories are allowed for this private VPS app.
@@ -52,7 +54,9 @@ export async function readLocalImage(path: string) {
         throw new LocalImageError(409, "Local image changed while reading; try again");
       }
       const bytes = buffer.subarray(0, size);
-      const mimeType = Object.entries(imageTypes).find(([, type]) => type.matches(bytes))?.[0];
+      const mimeType =
+        Object.entries(imageTypes).find(([, type]) => type.matches(bytes))?.[0] ??
+        (/\.svg$/i.test(path) && isSvgPreview(bytes) ? "image/svg+xml" : undefined);
       if (!mimeType) {
         throw unsupported();
       }

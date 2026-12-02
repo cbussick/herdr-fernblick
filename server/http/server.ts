@@ -21,6 +21,7 @@ import {
 } from "../../src/shared/api/contracts.js";
 import { HerdrRequestError } from "../herdr/HerdrClient.js";
 import { LocalImageError, readLocalImage } from "../images/localImages.js";
+import { svgPreviewPolicy } from "../images/svgPreview.js";
 import { AgentReadStatuses, ReadStatusError } from "../agents/readStatuses.js";
 import type { ReadReceiptOptions } from "../agents/readStatuses.js";
 import {
@@ -230,7 +231,12 @@ async function handleApi(
       throw new HttpError(403, "Cross-origin request rejected");
     }
     const { bytes, mimeType } = await readLocalImage(url.searchParams.get("path") ?? "");
-    response.setHeader("Content-Type", mimeType);
+    if (mimeType === "image/svg+xml") {
+      response.setHeader("Content-Security-Policy", svgPreviewPolicy);
+      response.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+    } else {
+      response.setHeader("Content-Type", mimeType);
+    }
     response.setHeader("Content-Length", bytes.length);
     response.end(bytes);
     return true;

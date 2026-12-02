@@ -57,6 +57,7 @@ describe("Markdown image previews", () => {
   it.each([
     ["https://example.com/design.png", "https://example.com/design.png"],
     ["/tmp/design.png", "/api/local-images?path=%2Ftmp%2Fdesign.png"],
+    ["/mnt/data/moth.svg", "/api/local-images?path=%2Fmnt%2Fdata%2Fmoth.svg"],
   ])("opens %s in the lightbox and restores focus on close", async (destination, src) => {
     await render(`![Design](${destination})`);
     expect(renderer.root.findAllByType("dialog")).toHaveLength(0);

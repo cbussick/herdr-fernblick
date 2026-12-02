@@ -166,7 +166,7 @@ describe("ChatMessageText formatting", () => {
     expect(html).not.toContain("/api/local-images");
   });
 
-  it.each(["png", "jpg", "jpeg", "gif", "webp", "PNG"])(
+  it.each(["png", "jpg", "jpeg", "gif", "webp", "PNG", "svg", "SVG"])(
     "renders wiki %s embeds with the existing linked lazy image preview",
     (extension) => {
       const html = renderToStaticMarkup(
@@ -188,11 +188,11 @@ describe("ChatMessageText formatting", () => {
 
   it("supports absolute and web wiki embeds without requiring a cwd", () => {
     const html = renderToStaticMarkup(
-      <ChatMessageText text="![[/tmp/a.png]] ![[https://example.com/a.webp?q=1|Web]]" />,
+      <ChatMessageText text="![[/mnt/data/moth.svg]] ![[https://example.com/a.svg?q=1|Web]]" />,
     );
-    expect(html).toContain('src="/api/local-images?path=%2Ftmp%2Fa.png"');
-    expect(html).toContain('alt="/tmp/a.png"');
-    expect(html).toContain('src="https://example.com/a.webp?q=1"');
+    expect(html).toContain('src="/api/local-images?path=%2Fmnt%2Fdata%2Fmoth.svg"');
+    expect(html).toContain('alt="/mnt/data/moth.svg"');
+    expect(html).toContain('src="https://example.com/a.svg?q=1"');
     expect(html).toContain('alt="Web"');
     expect(html.match(/<img /g)).toHaveLength(2);
   });
@@ -219,7 +219,7 @@ describe("ChatMessageText formatting", () => {
       expect(html).not.toContain("<img");
     }
     const html = renderToStaticMarkup(
-      <ChatMessageText text="[[relative.md]] ![[relative.png]] ![[/tmp/a.svg]] ![[https://example.com/a.svg]] ![[/tmp/a.pdf]]" />,
+      <ChatMessageText text="[[relative.md]] ![[relative.png]] ![[relative.svg]] ![[https://example.com/a.xml]] ![[/tmp/a.pdf]]" />,
     );
     expect(html).not.toContain("<a ");
     expect(html).not.toContain("<img");

@@ -258,12 +258,18 @@ files show as unavailable. Files are not watched for live changes.
 
 Any directory the backend user can read is supported, including symlinks. This
 makes local images accessible to people with access to your private Fernblick
-instance; keep it tailnet-only. Only PNG, JPEG, GIF and WebP content up to 10 MiB
-is served, with no browser caching and cross-origin embedding blocked. SVG, local
+instance; keep it tailnet-only. Local previews support PNG, JPEG, GIF, WebP and
+SVG up to 10 MiB, with no browser caching and cross-origin embedding blocked.
+Paths refer to the backend VPS, not your phone or another agent machine. Local
 `file:` URLs, network paths (`//host/...`) and tilde expansion (`~/...`) are
-unsupported. Only Markdown image destinations are resolved; plain paths, ordinary
-links and code examples are not loaded. Paths
-refer to the backend VPS, not your phone or another agent machine.
+unsupported. Plain paths, ordinary links and code examples do not load images.
+
+Use `![[/mnt/data/moth.svg]]` or `![Moth](./moth.svg)` for a native vector
+preview. Chat, the lightbox and **Open link** use the original file, not a PNG
+conversion. Local SVGs must be well-formed UTF-8 SVG documents named `.svg`,
+without a DTD or processing instructions other than the XML declaration. They
+are served in a sandbox: inline styles and embedded images/fonts work, but
+scripts and external resources do not. This does not enable SVG chat uploads.
 
 ### Past sessions
 
