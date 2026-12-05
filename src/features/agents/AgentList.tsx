@@ -108,7 +108,7 @@ export function AgentList({
         {docked && (
           <SidebarToggle
             side="left"
-            name="workspace navigation"
+            name="Arbeitsbereich"
             controls={listId}
             open={!dock.collapsed}
             onClick={dock.toggle}

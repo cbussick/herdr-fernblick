@@ -100,7 +100,7 @@ export function useSidebarDock(
   const collapsed = enabled && prefs.collapsed;
   return {
     collapsed,
-    width: collapsed ? 52 : width,
+    width: collapsed ? undefined : width,
     resize: collapsed ? null : resize,
     toggle: () => save({ ...prefs, collapsed: !collapsed }),
   };

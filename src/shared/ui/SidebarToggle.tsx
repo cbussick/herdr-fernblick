@@ -1,5 +1,4 @@
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
-import type { Ref } from "react";
 import styles from "./SidebarToggle.module.css";
 
 export function SidebarToggle({
@@ -8,14 +7,12 @@ export function SidebarToggle({
   open,
   controls,
   onClick,
-  ref,
 }: {
   side: "left" | "right";
   name: string;
   open: boolean;
   controls: string;
   onClick: () => void;
-  ref?: Ref<HTMLButtonElement>;
 }) {
   const Icon =
     side === "left"
@@ -25,10 +22,11 @@ export function SidebarToggle({
       : open
         ? PanelRightClose
         : PanelRightOpen;
-  const label = `${open ? "Collapse" : "Expand"} ${name}`;
+  const action = open ? "Einklappen" : "Ausklappen";
+  const label = `${action}: ${name}`;
   return (
     <button
-      ref={ref}
+      lang="de"
       className={styles.toggle}
       data-ui="sidebar-toggle"
       type="button"
@@ -36,9 +34,13 @@ export function SidebarToggle({
       aria-label={label}
       aria-controls={controls}
       aria-expanded={open}
-      onClick={onClick}
+      onClick={(event) => {
+        event.currentTarget.focus({ preventScroll: true });
+        onClick();
+      }}
     >
-      <Icon aria-hidden="true" size={24} />
+      <Icon aria-hidden="true" size={18} />
+      {action}
     </button>
   );
 }

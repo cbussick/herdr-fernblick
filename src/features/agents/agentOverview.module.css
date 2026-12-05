@@ -42,12 +42,12 @@
   display: none;
 }
 
-.agent-list[data-rail] .overview-header {
-  padding-inline: 0;
+.agent-list[data-rail] {
+  width: max-content;
 }
 
-.agent-list[data-rail] [data-ui="sidebar-toggle"] {
-  justify-self: center;
+.agent-list[data-rail] .overview-header {
+  padding-inline: var(--space-2);
 }
 
 .overview-header__title {

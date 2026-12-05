@@ -59,7 +59,12 @@ const messages = [
 // Exercise both mirrored desktop docks against the real DOM geometry.
 async function verifyDock(page, panel, name, direction) {
   const grip = panel.getByRole("separator", { name: `Resize ${name}` });
-  const button = panel.getByRole("button", { name: new RegExp(`^(Collapse|Expand) ${name}$`) });
+  const workspace = name === "workspace navigation";
+  const button = panel.getByRole("button", {
+    name: workspace
+      ? /^(Einklappen|Ausklappen): Arbeitsbereich$/
+      : /^(Collapse|Expand) file explorer$/,
+  });
   await grip.waitFor();
   const width = async () => Math.round((await panel.boundingBox()).width);
   const initial = await width();
@@ -104,7 +109,12 @@ async function verifyDock(page, panel, name, direction) {
   await grip.press(direction === 1 ? "ArrowLeft" : "ArrowRight");
   assert.equal(await width(), initial + 16);
   await button.click();
-  assert.equal(await width(), 52);
+  if (workspace) {
+    assert.equal(await button.innerText(), "Ausklappen");
+    assert.ok((await width()) < initial && (await button.boundingBox()).width <= (await width()));
+  } else {
+    assert.equal(await width(), 52);
+  }
   assert.equal(await grip.count(), 0);
   await button.click();
   assert.equal(await width(), initial + 16, "expansion restores the user's width");
@@ -113,7 +123,7 @@ async function verifyDock(page, panel, name, direction) {
 async function verifyFilesDivider(page, pane) {
   const chat = page.getByTestId("console");
   const grip = pane.getByRole("separator", { name: "Resize Files pane" });
-  const toggle = pane.getByRole("button", { name: "Collapse Files pane" });
+  const toggle = pane.getByRole("button", { name: "Einklappen: Dateibereich" });
   const paneWidth = async () => Math.round((await pane.boundingBox()).width);
   const original = await paneWidth();
   const chatBox = await chat.boundingBox();
@@ -122,8 +132,9 @@ async function verifyFilesDivider(page, pane) {
   const x = gripBox.x + gripBox.width / 2;
   const y = gripBox.y + gripBox.height / 2;
   assert.ok(Math.abs(x - (chatBox.x + chatBox.width)) <= 2, "grip is on the chat/Files seam");
-  assert.ok(Math.abs(x - (buttonBox.x + buttonBox.width / 2)) <= 1);
-  assert.ok(buttonBox.y + buttonBox.height < y - 18, "chevron sits above the grip");
+  const heading = await pane.getByRole("heading", { name: "Files", exact: true }).boundingBox();
+  assert.ok(buttonBox.y + buttonBox.height <= heading.y, "whole-pane action is above Files");
+  assert.equal(await toggle.innerText(), "Einklappen");
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 32, y, { steps: 4 });
@@ -135,7 +146,13 @@ async function verifyFilesDivider(page, pane) {
   assert.ok((await chat.boundingBox()).width > chatBox.width + 200, "fold returns space to chat");
   assert.equal(await grip.count(), 0);
   assert.equal(await pane.getByRole("textbox", { name: "File contents" }).count(), 0);
-  const expand = pane.getByRole("button", { name: "Expand Files pane" });
+  const expand = pane.getByRole("button", { name: "Ausklappen: Dateibereich" });
+  assert.equal(await expand.innerText(), "Ausklappen");
+  assert.ok(
+    (await expand.boundingBox()).width <= (await paneWidth()),
+    "label fits the folded sidebar",
+  );
+  assert.equal(await pane.getByRole("navigation", { name: "File explorer" }).count(), 0);
   await expand.press("Enter");
   assert.equal(await paneWidth(), original - 16);
   assert.equal(
@@ -501,7 +518,7 @@ for (const engine of [chromium, webkit]) {
         await page.screenshot({ path: `${out}/files-${engine.name()}-${viewport.width}.png` });
         if (viewport.width >= 1194) {
           const leftToggle = page.getByRole("button", {
-            name: /^(Collapse|Expand) workspace navigation$/,
+            name: /^(Einklappen|Ausklappen): Arbeitsbereich$/,
           });
           await activate(leftToggle);
           await activate(toggle);
@@ -520,7 +537,7 @@ for (const engine of [chromium, webkit]) {
         await comment.waitFor({ state: "hidden" });
         if (viewport.width >= 1194) {
           await verifyFilesDivider(page, reader);
-          await activate(reader.getByRole("button", { name: "Collapse Files pane" }));
+          await activate(reader.getByRole("button", { name: "Einklappen: Dateibereich" }));
           await page.screenshot({
             path: `${out}/files-folded-${engine.name()}-${viewport.width}.png`,
           });
@@ -537,7 +554,7 @@ for (const engine of [chromium, webkit]) {
           await reader.getByRole("separator", { name: "Resize Files pane" }).waitFor();
         } else {
           assert.equal(
-            await reader.getByRole("button", { name: "Collapse Files pane" }).count(),
+            await reader.getByRole("button", { name: "Einklappen: Dateibereich" }).count(),
             0,
           );
           assert.equal(
@@ -569,9 +586,9 @@ for (const engine of [chromium, webkit]) {
           const left = page.getByRole("navigation", { name: "Herdr Web overview" });
           await page.getByRole("button", { name: "Files", exact: true }).click();
           await toggle.click();
-          await left.getByRole("button", { name: "Collapse workspace navigation" }).click();
+          await left.getByRole("button", { name: "Einklappen: Arbeitsbereich" }).click();
           await page.goto(base);
-          const expandLeft = left.getByRole("button", { name: "Expand workspace navigation" });
+          const expandLeft = left.getByRole("button", { name: "Ausklappen: Arbeitsbereich" });
           await expandLeft.click();
           await page.getByRole("tab", { name: "Agents", exact: true }).click();
           await page.getByTestId("pane-row").first().click();

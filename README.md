@@ -245,15 +245,15 @@ the direct Pi bridge, never session-file reads or terminal command injection.
 
 In live Pi chat, open **Files** to browse the agent’s reported working directory on
 the backend machine. On desktop the file preview sits to the left of the **File
-explorer**. Collapse the explorer or workspace navigation to an icon rail, or drag
-either inner edge to resize it. You can also focus an edge and use the arrow keys,
+explorer**. Click the explorer heading to fold just the tree, or use **Einklappen**
+in the workspace navigation to fold the left sidebar. Drag either inner edge to resize it. You can also focus an edge and use the arrow keys,
 Home, or End. Each side remembers its desktop width and collapsed state. Your open
 file, expanded folders, and pending comments stay in place.
 
-When chat and Files are side by side, use the chevron on the divider between
-them to fold the whole Files pane or bring it back. Drag the grip just below the
-chevron (or use its arrow keys) to change how much space Files takes from chat.
-Folding keeps the file open and restores your chosen width when you expand.
+When chat and Files are side by side, **Einklappen** above **Files** folds the
+whole right sidebar: both the file preview and the tree. Choose **Ausklappen**
+to restore it at the same width, with the same file open. The grip on the
+chat–Files divider still resizes the pane by dragging or using the arrow keys.
 
 On phones the explorer collapses when you open a file. Tap **File explorer** to
 switch files or **Close files** to go back to chat. Select text, choose **Comment

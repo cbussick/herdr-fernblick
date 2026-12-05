@@ -1,8 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderTree } from "lucide-react";
 import { usePhoneLayout } from "../../shared/ui/usePhoneLayout";
 import { useSidebarDock } from "../../shared/ui/useSidebarDock";
-import { SidebarToggle } from "../../shared/ui/SidebarToggle";
 import { SidebarResizeHandle } from "../../shared/ui/SidebarResizeHandle";
 import { AgentPath } from "./AgentPath";
 import type { FileScope } from "./AgentPath";
@@ -129,33 +128,25 @@ export function AgentFileExplorer({ scope, selected, onSelect }: ExplorerProps) 
       data-reading={selected !== null || undefined}
       aria-label="File explorer"
     >
-      {phone ? (
-        <button
-          className={styles.disclosure}
-          type="button"
-          ref={toggle}
-          aria-expanded={open}
-          aria-controls={treeId}
-          aria-label={toggleLabel}
-          title={toggleLabel}
-          onClick={() => setPhoneOpen(!phoneOpen)}
-        >
-          {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-          File explorer
-        </button>
-      ) : (
-        <div className={styles["explorer-bar"]}>
-          <SidebarToggle
-            ref={toggle}
-            side="right"
-            name="file explorer"
-            open={open}
-            controls={treeId}
-            onClick={dock.toggle}
-          />
-          {open && <span>File explorer</span>}
-        </div>
-      )}
+      <button
+        className={styles.disclosure}
+        type="button"
+        ref={toggle}
+        aria-expanded={open}
+        aria-controls={treeId}
+        aria-label={toggleLabel}
+        title={toggleLabel}
+        onClick={phone ? () => setPhoneOpen(!phoneOpen) : dock.toggle}
+      >
+        {dock.collapsed ? (
+          <FolderTree size={18} aria-hidden />
+        ) : (
+          <>
+            {open ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
+            File explorer
+          </>
+        )}
+      </button>
       <div className={styles.branches} id={treeId} hidden={!open}>
         <Directory
           scope={scope}

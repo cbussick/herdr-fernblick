@@ -32,29 +32,16 @@
   width: 0;
 }
 
-.edge-toggle {
-  position: absolute;
-  z-index: 4;
-  bottom: calc(50% + 24px);
-  display: grid;
-  width: 24px;
-  height: 36px;
-  place-items: center;
-  padding: 0;
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-round);
-  transform: translateX(-50%);
+.pane-toolbar {
+  padding: var(--space-2) var(--space-4) 0;
 }
 
-.edge-toggle:hover {
-  background: var(--color-surface-hover);
+.panel[data-folded] {
+  width: max-content;
 }
 
-.panel[data-folded] .edge-toggle {
-  bottom: 50%;
-  transform: translate(-50%, 50%);
+.panel[data-folded] .pane-toolbar {
+  padding-inline: var(--space-2);
 }
 
 .header,
@@ -169,17 +156,11 @@
   border-bottom: 1px solid var(--color-border);
 }
 
-.explorer-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  color: var(--color-text-secondary);
-  font-size: 0.875rem;
-  font-weight: 700;
+.explorer[data-rail] {
+  width: 52px;
 }
 
-.explorer[data-rail] .explorer-bar {
+.explorer[data-rail] .disclosure {
   justify-content: center;
   padding-inline: 0;
 }
@@ -323,6 +304,7 @@
   /* No chat/file boundary in the single-pane layout. The Files button in
      chat can reopen a pane that was folded before resizing the window. */
   .divider,
+  .pane-toolbar,
   .panel[data-folded] {
     display: none;
   }
