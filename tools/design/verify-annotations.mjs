@@ -72,7 +72,7 @@ const snapshot = {
   busy: false,
   sendPending: false,
   truncated: false,
-  messages,
+  messages: process.argv[4] === "files" ? messages.slice(0, 4) : messages,
   status: {
     cwd: "/projects/fernblick",
     model: "GPT-6.1",
@@ -113,6 +113,7 @@ for (const engine of [chromium, webkit]) {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     const sends = [];
+    const fileReads = [];
     let failure = false;
     let hold = false;
     let release;
@@ -165,18 +166,32 @@ for (const engine of [chromium, webkit]) {
           const request = route.request().postDataJSON();
           assert.deepEqual(request.target, target);
           assert.equal(request.expectedCwd, snapshot.status.cwd);
-          if (!request.path) {
-            return route.fulfill({
-              json: {
-                kind: "directory",
-                entries: [{ name: "layout.ts", directory: false }],
-                truncated: false,
-              },
-            });
+          fileReads.push(request.path);
+          const directory = (entries) =>
+            route.fulfill({ json: { kind: "directory", entries, truncated: false } });
+          if (request.path === "") {
+            return directory([
+              { name: "docs", directory: true },
+              { name: "src", directory: true },
+              { name: "package.json", directory: false },
+              { name: "README.md", directory: false },
+            ]);
           }
-          assert.equal(request.path, "layout.ts");
+          if (request.path === "src") {
+            return directory([
+              { name: "layout.ts", directory: false },
+              { name: "theme.ts", directory: false },
+            ]);
+          }
+          if (request.path === "src/theme.ts") {
+            return route.fulfill({ json: { kind: "file", text: "export const theme = 'light';" } });
+          }
+          assert.equal(request.path, "src/layout.ts");
           return route.fulfill({
-            json: { kind: "file", text: "// Layout\r\nconst columns = 2;\r\n" },
+            json: {
+              kind: "file",
+              text: "// Workspace layout\r\nconst columns = 2;\r\n\r\nexport function workspaceLayout(width: number) {\r\n  return {\r\n    columns,\r\n    sidebar: width >= 1024,\r\n  };\r\n}\r\n",
+            },
           });
         }
         if (url.endsWith("/prompt")) {
@@ -320,8 +335,45 @@ for (const engine of [chromium, webkit]) {
       if (process.argv[4] === "files") {
         await activate(page.getByRole("button", { name: "Files", exact: true }));
         const reader = page.getByRole("complementary", { name: "Agent files" });
-        await activate(reader.getByRole("button", { name: "layout.ts" }));
+        const explorer = reader.getByRole("navigation", { name: "File explorer" });
+        const toggle = explorer.getByRole("button", { name: "File explorer" });
+        const src = explorer.getByRole("button", { name: "src", exact: true });
+        const layout = explorer.getByRole("button", { name: "layout.ts" });
+        const theme = explorer.getByRole("button", { name: "theme.ts" });
+        await src.waitFor();
+        assert.deepEqual(
+          [...new Set(fileReads)],
+          [""],
+          "do not scan folders or read files ahead of a click",
+        );
+        await activate(src);
+        await activate(theme);
         const contents = reader.getByRole("textbox", { name: "File contents" });
+        await contents.waitFor();
+        assert.equal(await contents.inputValue(), "export const theme = 'light';");
+        const phone = viewport.width < 768;
+        assert.equal(await toggle.getAttribute("aria-expanded"), String(!phone));
+        if (phone) {
+          await activate(toggle);
+        }
+        assert.equal(await theme.getAttribute("aria-current"), "true");
+        await activate(src);
+        assert.equal(await theme.isVisible(), false);
+        assert.equal(await contents.inputValue(), "export const theme = 'light';");
+        await activate(src);
+        await activate(layout);
+        await contents.waitFor();
+        if (!phone) {
+          assert.equal(await layout.getAttribute("aria-current"), "true");
+          assert.equal(await theme.getAttribute("aria-current"), null);
+          await activate(toggle);
+          assert.equal(await src.isVisible(), false);
+          assert.match(await contents.inputValue(), /const columns/);
+          await activate(toggle);
+          assert.equal(await src.getAttribute("aria-expanded"), "true");
+          assert.equal(await layout.isVisible(), true);
+        }
+        assert.ok(!fileReads.includes("docs"), "unopened sibling folder stays unloaded");
         await contents.focus();
         await contents.evaluate((node) => {
           const start = node.value.indexOf("const");
@@ -344,19 +396,30 @@ for (const engine of [chromium, webkit]) {
         await reader.getByText("Line 2", { exact: true }).waitFor();
         await page.screenshot({ path: `${out}/files-${engine.name()}-${viewport.width}.png` });
         await activate(reader.getByRole("button", { name: "Comment on selection" }));
-        await save("Can we make this responsive?");
+        await comment.fill(
+          "Use one column below 768px so the conversation stays readable on phones.",
+        );
+        await page.screenshot({ path: `${out}/file-note-${engine.name()}-${viewport.width}.png` });
+        await comment.press("Enter");
+        await comment.waitFor({ state: "hidden" });
+        if (phone) {
+          await activate(toggle);
+        }
+        await activate(theme);
+        await contents.waitFor();
+        assert.equal(await contents.inputValue(), "export const theme = 'light';");
         assert.equal(sends.length, 0, "saving a file comment must not send a prompt");
         await activate(reader.getByRole("button", { name: /Back to chat/ }));
         const fileReview = tray.getByRole("button", { name: /1 pending comment/ });
         if ((await fileReview.getAttribute("aria-expanded")) !== "true") {
           await activate(fileReview);
         }
-        await tray.getByText("/projects/fernblick/layout.ts, line 2").waitFor();
+        await tray.getByText("/projects/fernblick/src/layout.ts, line 2").waitFor();
         await activate(tray.getByRole("button", { name: "Send comment", exact: true }));
         await tray.waitFor({ state: "hidden" });
         assert.match(
           sends[0].text,
-          /layout\.ts, line 2\)\n\n> const columns = 2;\n\nCan we make this responsive\?/,
+          /src\/layout\.ts, line 2\)\n\n> const columns = 2;\n\nUse one column below 768px/,
         );
         assert.deepEqual(errors, []);
         report(`${engine.name()} ${viewport.width}: file annotation flow passed`);

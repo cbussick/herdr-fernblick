@@ -49,8 +49,7 @@
   color: var(--color-text-secondary);
 }
 
-.header button,
-.location button {
+.header button {
   display: grid;
   place-items: center;
   flex: none;
@@ -65,36 +64,82 @@
   background: var(--color-surface-subtle);
 }
 
+.location svg {
+  flex: none;
+  color: var(--color-terminal-muted);
+}
+
 .location h3 {
   max-height: 4.5rem;
   overflow: auto;
 }
 
-.list {
+/* Each opened folder owns one listing; the whole outline scrolls independently
+   of the preview so a large directory can't push the passage off screen. */
+.explorer {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.explorer[data-reading] {
+  max-height: 40%;
+}
+
+.disclosure,
+.row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  text-align: left;
+}
+
+.panel .disclosure {
+  flex: none;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding-inline: var(--space-3);
+  color: var(--color-text-secondary);
+  font-weight: 700;
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.branches {
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
 }
 
-.list button {
-  display: flex;
-  width: 100%;
-  min-height: 2.75rem;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
-  text-align: left;
+.tree-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
 }
 
-.list button span {
-  flex: 1;
-  min-width: 0;
+.row {
+  display: grid;
+  grid-template-columns: 0.875rem 1rem minmax(0, 1fr);
+  gap: var(--space-2);
+  min-height: 2.125rem;
+  padding: var(--space-1) var(--space-3);
+}
+
+.row:not([aria-expanded]) svg {
+  grid-column: 2;
+}
+
+.row span {
+  overflow: hidden;
   color: var(--color-text);
-  overflow-wrap: anywhere;
   font: 0.8125rem/1.5 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.list button svg {
-  flex: none;
+.row[aria-current] {
+  background: var(--color-accent-soft);
+  box-shadow: inset 3px 0 var(--color-accent);
 }
 
 .source {
@@ -146,9 +191,9 @@
   margin: var(--space-2) var(--space-4);
 }
 
-.list button:hover,
+.row:hover:not([aria-current]),
 .header button:hover,
-.location button:hover {
+.panel .disclosure:hover {
   background: var(--color-surface-hover);
 }
 
@@ -156,6 +201,12 @@
 .source:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: -2px;
+}
+
+@media (any-pointer: coarse) {
+  .row {
+    min-height: var(--control-height);
+  }
 }
 
 @container conversation (width < 46rem) {
