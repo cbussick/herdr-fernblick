@@ -1,7 +1,7 @@
 import overviewStyles from "./agentOverview.module.css";
 import a11yStyles from "../../styles/accessibility.module.css";
 import { useCallback, useId, useRef, useState } from "react";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { SidebarToggle } from "../../shared/ui/SidebarToggle";
 import { useSidebarDock } from "../../shared/ui/useSidebarDock";
 import { SidebarResizeHandle } from "../../shared/ui/SidebarResizeHandle";
 import type { Agent, ShellTab, Workspace } from "../../shared/api/contracts";
@@ -59,9 +59,6 @@ export function AgentList({
   const panel = useRef<HTMLElement>(null);
   const dock = useSidebarDock("left", docked, panel);
   const listId = useId();
-  const toggleLabel = dock.collapsed
-    ? "Expand workspace navigation"
-    : "Collapse workspace navigation";
   const header = useRef<HTMLElement>(null);
   function clearSearch() {
     setQuery("");
@@ -96,6 +93,7 @@ export function AgentList({
     <nav
       ref={panel}
       style={{ width: dock.width }}
+      data-docked={docked || undefined}
       data-rail={dock.collapsed || undefined}
       className={overviewStyles["agent-list"]}
       data-testid="agent-list"
@@ -107,6 +105,15 @@ export function AgentList({
         className={overviewStyles["overview-header"]}
         data-testid="overview-header"
       >
+        {docked && (
+          <SidebarToggle
+            side="left"
+            name="workspace navigation"
+            controls={listId}
+            open={!dock.collapsed}
+            onClick={dock.toggle}
+          />
+        )}
         <div className={overviewStyles["overview-header__title"]}>
           <div className={overviewStyles["overview-brand"]}>
             <FernblickMark />
@@ -143,39 +150,24 @@ export function AgentList({
             setQuery("");
           }}
         />
-        <div className={overviewStyles["search-row"]}>
-          <SearchField
-            label={
-              view === "history"
-                ? "Search past sessions"
-                : view === "workspaces"
-                  ? "Search workspaces"
-                  : "Search agents"
-            }
-            placeholder={
-              view === "history"
-                ? "Search past sessions"
-                : view === "workspaces"
-                  ? "Search workspaces"
-                  : "Search agents"
-            }
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          {docked && (
-            <button
-              className={overviewStyles["dock-toggle"]}
-              type="button"
-              aria-label={toggleLabel}
-              title={toggleLabel}
-              aria-controls={listId}
-              aria-expanded={!dock.collapsed}
-              onClick={dock.toggle}
-            >
-              {dock.collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
-            </button>
-          )}
-        </div>
+        <SearchField
+          label={
+            view === "history"
+              ? "Search past sessions"
+              : view === "workspaces"
+                ? "Search workspaces"
+                : "Search agents"
+          }
+          placeholder={
+            view === "history"
+              ? "Search past sessions"
+              : view === "workspaces"
+                ? "Search workspaces"
+                : "Search agents"
+          }
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
       </header>
       <div className={overviewStyles["overview-content"]} id={listId}>
         {view === "history" ? (

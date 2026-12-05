@@ -1,43 +1,56 @@
+/* Keep the line, thumb and pointer target centered on the same divider. */
 .handle {
   position: absolute;
   z-index: 3;
   inset-block: 0;
-  width: 0.5rem;
-  cursor: col-resize;
+  display: grid;
+  width: 18px;
+  place-items: center;
+  cursor: ew-resize;
   touch-action: none;
   user-select: none;
 }
 
 .handle[data-side="left"] {
-  right: 0;
+  right: -9px;
 }
 
 .handle[data-side="right"] {
-  left: 0;
+  left: -9px;
 }
 
+.handle::before,
 .handle::after {
-  position: absolute;
-  inset-block: 0;
-  width: 2px;
+  grid-area: 1 / 1;
   content: "";
 }
 
-.handle[data-side="left"]::after {
-  right: 0;
+.handle::before {
+  width: 1px;
+  height: 100%;
+  background: var(--color-border-strong);
 }
 
-.handle[data-side="right"]::after {
-  left: 0;
+.handle::after {
+  box-sizing: border-box;
+  width: 8px;
+  height: 36px;
+  background: var(--color-text-secondary);
+  border: 2px solid var(--color-surface);
+  border-radius: var(--radius-round);
+  box-shadow: 0 0 0 1px var(--color-border-strong);
 }
 
-.handle:hover::after,
-.handle:focus-visible::after,
-.handle:active::after {
+.handle:is(:hover, :focus-visible, :active)::before,
+.handle:is(:hover, :focus-visible, :active)::after {
   background: var(--color-focus);
 }
 
 .handle:focus-visible {
-  outline: 1px solid var(--color-focus);
-  outline-offset: -1px;
+  outline: none;
+}
+
+.handle:focus-visible::after {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
 }

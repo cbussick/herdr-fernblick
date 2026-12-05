@@ -64,8 +64,31 @@ async function verifyDock(page, panel, name, direction) {
   const width = async () => Math.round((await panel.boundingBox()).width);
   const initial = await width();
   const box = await grip.boundingBox();
+  const panelBox = await panel.boundingBox();
+  const toggleBox = await button.boundingBox();
+  assert.ok(toggleBox.y - panelBox.y < 24, "collapse button is at the top, not buried in content");
+  assert.ok(toggleBox.width >= 44 && toggleBox.height >= 44, "toggle has a full touch target");
+  await page.mouse.move(1, 1);
+  assert.ok(
+    await grip.evaluate((el) => {
+      const thumb = getComputedStyle(el, "::after");
+      return (
+        Number.parseFloat(thumb.width) >= 6 &&
+        Number.parseFloat(thumb.height) >= 32 &&
+        thumb.backgroundColor !== "rgba(0, 0, 0, 0)"
+      );
+    }),
+    "the grip must be visible before hover or focus",
+  );
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
+  assert.ok(
+    await grip.evaluate(
+      (el, point) => [-7, 7].every((dx) => document.elementFromPoint(point.x + dx, point.y) === el),
+      { x, y },
+    ),
+    "the divider can be grabbed on either side",
+  );
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + direction * 24, y, { steps: 6 });

@@ -23,48 +23,31 @@
   background: var(--color-navigation);
 }
 
-.search-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+.agent-list[data-docked] {
+  /* The splitter straddles the edge; only the list content should clip. */
+  overflow: visible;
 }
 
-.search-row > :first-child {
-  min-width: 0;
-  flex: 1;
+.agent-list[data-docked] .overview-header {
+  padding-top: var(--space-2);
 }
 
-.dock-toggle {
-  display: grid;
-  flex: none;
-  width: var(--control-height);
-  height: var(--control-height);
-  place-items: center;
-  color: var(--color-accent);
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-}
-
-.dock-toggle:hover {
-  background: var(--color-surface-hover);
-}
-
-.dock-toggle:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: -2px;
+.overview-header > [data-ui="sidebar-toggle"] {
+  justify-self: end;
 }
 
 /* Keep navigation mounted: reopening restores the tab, filter and scroll. */
 .agent-list[data-rail] > :not(.overview-header),
-.agent-list[data-rail] .overview-header > :not(.search-row),
-.agent-list[data-rail] .search-row > :not(.dock-toggle) {
+.agent-list[data-rail] .overview-header > :not([data-ui="sidebar-toggle"]) {
   display: none;
 }
 
 .agent-list[data-rail] .overview-header {
-  justify-items: center;
-  padding: var(--space-2) 0;
+  padding-inline: 0;
+}
+
+.agent-list[data-rail] [data-ui="sidebar-toggle"] {
+  justify-self: center;
 }
 
 .overview-header__title {

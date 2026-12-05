@@ -1,15 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  FileText,
-  Folder,
-  FolderOpen,
-  PanelRightClose,
-  PanelRightOpen,
-} from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen } from "lucide-react";
 import { usePhoneLayout } from "../../shared/ui/usePhoneLayout";
 import { useSidebarDock } from "../../shared/ui/useSidebarDock";
+import { SidebarToggle } from "../../shared/ui/SidebarToggle";
 import { SidebarResizeHandle } from "../../shared/ui/SidebarResizeHandle";
 import { AgentPath } from "./AgentPath";
 import type { FileScope } from "./AgentPath";
@@ -136,29 +129,33 @@ export function AgentFileExplorer({ scope, selected, onSelect }: ExplorerProps) 
       data-reading={selected !== null || undefined}
       aria-label="File explorer"
     >
-      <button
-        className={styles.disclosure}
-        type="button"
-        ref={toggle}
-        aria-expanded={open}
-        aria-controls={treeId}
-        aria-label={toggleLabel}
-        title={toggleLabel}
-        onClick={phone ? () => setPhoneOpen(!phoneOpen) : dock.toggle}
-      >
-        {phone ? (
-          open ? (
-            <ChevronDown size={16} />
-          ) : (
-            <ChevronRight size={16} />
-          )
-        ) : open ? (
-          <PanelRightClose size={20} />
-        ) : (
-          <PanelRightOpen size={20} />
-        )}
-        {!dock.collapsed && <span>File explorer</span>}
-      </button>
+      {phone ? (
+        <button
+          className={styles.disclosure}
+          type="button"
+          ref={toggle}
+          aria-expanded={open}
+          aria-controls={treeId}
+          aria-label={toggleLabel}
+          title={toggleLabel}
+          onClick={() => setPhoneOpen(!phoneOpen)}
+        >
+          {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          File explorer
+        </button>
+      ) : (
+        <div className={styles["explorer-bar"]}>
+          <SidebarToggle
+            ref={toggle}
+            side="right"
+            name="file explorer"
+            open={open}
+            controls={treeId}
+            onClick={dock.toggle}
+          />
+          {open && <span>File explorer</span>}
+        </div>
+      )}
       <div className={styles.branches} id={treeId} hidden={!open}>
         <Directory
           scope={scope}
