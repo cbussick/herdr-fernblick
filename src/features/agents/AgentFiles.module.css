@@ -1,6 +1,8 @@
 .panel {
+  position: relative;
   display: flex;
-  flex: 0 0 60%;
+  flex: none;
+  width: 60%;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
@@ -13,6 +15,46 @@
   cursor: pointer;
   background: transparent;
   border: 0;
+}
+
+/* Fold the contents, not the component: keep the file, tree and selection. */
+.contents:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.divider {
+  position: absolute;
+  z-index: 3;
+  inset: 0 auto 0 0;
+  width: 0;
+}
+
+.edge-toggle {
+  position: absolute;
+  z-index: 4;
+  bottom: calc(50% + 24px);
+  display: grid;
+  width: 24px;
+  height: 36px;
+  place-items: center;
+  padding: 0;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-round);
+  transform: translateX(-50%);
+}
+
+.edge-toggle:hover {
+  background: var(--color-surface-hover);
+}
+
+.panel[data-folded] .edge-toggle {
+  bottom: 50%;
+  transform: translate(-50%, 50%);
 }
 
 .header,
@@ -270,7 +312,21 @@
   }
 }
 
+@container conversation (width >= 54rem) {
+  .panel:not([data-folded]) {
+    min-width: 416px;
+    max-width: calc(100% - 320px);
+  }
+}
+
 @container conversation (width < 54rem) {
+  /* No chat/file boundary in the single-pane layout. The Files button in
+     chat can reopen a pane that was folded before resizing the window. */
+  .divider,
+  .panel[data-folded] {
+    display: none;
+  }
+
   .panel {
     flex: 1;
     border: 0;

@@ -148,7 +148,7 @@ function PiAgentConsole({
     typeof window === "undefined" ? null : readWhiteboardLink(window.location?.search ?? ""),
   );
   const [boardLinkError, setBoardLinkError] = useState("");
-  const [filesOwner, setFilesOwner] = useState<string | null>(null);
+  const [filesPane, setFilesPane] = useState<{ owner: string; folded: boolean } | null>(null);
   const filesButton = useRef<HTMLButtonElement>(null);
   const [chatImageOpen, setChatImageOpen] = useState(false);
   // A pane route still belongs to the first live conversation it observed.
@@ -536,7 +536,8 @@ function PiAgentConsole({
     snapshot.status.cwd !== "/"
       ? JSON.stringify([agent.pane_id, targetOf(snapshot), snapshot.status.cwd])
       : null;
-  const filesOpen = filesKey !== null && filesKey === filesOwner;
+  const filesOpen = filesKey !== null && filesKey === filesPane?.owner;
+  const folded = filesOpen && filesPane.folded;
   if (suspended) {
     return null;
   }
@@ -593,9 +594,11 @@ function PiAgentConsole({
               type="button"
               ref={filesButton}
               className={consoleStyles["agent-view-toggle"]}
-              aria-expanded={filesOpen}
+              aria-expanded={filesOpen && !folded}
               aria-controls={filesOpen ? "agent-files" : undefined}
-              onClick={() => setFilesOwner(filesOpen ? null : filesKey)}
+              onClick={() =>
+                setFilesPane(filesOpen && !folded ? null : { owner: filesKey, folded: false })
+              }
             >
               Files
             </button>
@@ -1093,7 +1096,11 @@ function PiAgentConsole({
     </main>
   );
   return (
-    <div className={consoleStyles.split} data-files-open={filesOpen || undefined}>
+    <div
+      className={consoleStyles.split}
+      data-files-open={filesOpen || undefined}
+      data-files-folded={folded || undefined}
+    >
       {conversation}
       {filesOpen && snapshot && (
         <AgentFiles
@@ -1104,8 +1111,10 @@ function PiAgentConsole({
           canComment={annotations.canBegin}
           onComment={annotations.begin}
           pending={annotations.entries.length}
+          folded={folded}
+          onFold={() => setFilesPane({ owner: filesKey, folded: !folded })}
           onClose={() => {
-            setFilesOwner(null);
+            setFilesPane(null);
             requestAnimationFrame(() => filesButton.current?.focus());
           }}
         />

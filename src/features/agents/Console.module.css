@@ -17,7 +17,7 @@
 }
 
 @container conversation (width < 54rem) {
-  .split[data-files-open] > .console {
+  .split[data-files-open]:not([data-files-folded]) > .console {
     display: none;
   }
 }

@@ -110,6 +110,41 @@ async function verifyDock(page, panel, name, direction) {
   assert.equal(await width(), initial + 16, "expansion restores the user's width");
 }
 
+async function verifyFilesDivider(page, pane) {
+  const chat = page.getByTestId("console");
+  const grip = pane.getByRole("separator", { name: "Resize Files pane" });
+  const toggle = pane.getByRole("button", { name: "Collapse Files pane" });
+  const paneWidth = async () => Math.round((await pane.boundingBox()).width);
+  const original = await paneWidth();
+  const chatBox = await chat.boundingBox();
+  const gripBox = await grip.boundingBox();
+  const buttonBox = await toggle.boundingBox();
+  const x = gripBox.x + gripBox.width / 2;
+  const y = gripBox.y + gripBox.height / 2;
+  assert.ok(Math.abs(x - (chatBox.x + chatBox.width)) <= 2, "grip is on the chat/Files seam");
+  assert.ok(Math.abs(x - (buttonBox.x + buttonBox.width / 2)) <= 1);
+  assert.ok(buttonBox.y + buttonBox.height < y - 18, "chevron sits above the grip");
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 32, y, { steps: 4 });
+  await page.mouse.up();
+  assert.equal(await paneWidth(), original - 32);
+  await grip.press("ArrowLeft");
+  assert.equal(await paneWidth(), original - 16);
+  await toggle.click();
+  assert.ok((await chat.boundingBox()).width > chatBox.width + 200, "fold returns space to chat");
+  assert.equal(await grip.count(), 0);
+  assert.equal(await pane.getByRole("textbox", { name: "File contents" }).count(), 0);
+  const expand = pane.getByRole("button", { name: "Expand Files pane" });
+  await expand.press("Enter");
+  assert.equal(await paneWidth(), original - 16);
+  assert.equal(
+    await pane.getByRole("button", { name: "layout.ts" }).getAttribute("aria-current"),
+    "true",
+  );
+  await pane.getByRole("button", { name: /Back to chat · 1 pending comment/ }).waitFor();
+}
+
 const snapshot = {
   type: "snapshot",
   version: 2,
@@ -483,6 +518,33 @@ for (const engine of [chromium, webkit]) {
         await page.screenshot({ path: `${out}/file-note-${engine.name()}-${viewport.width}.png` });
         await comment.press("Enter");
         await comment.waitFor({ state: "hidden" });
+        if (viewport.width >= 1194) {
+          await verifyFilesDivider(page, reader);
+          await activate(reader.getByRole("button", { name: "Collapse Files pane" }));
+          await page.screenshot({
+            path: `${out}/files-folded-${engine.name()}-${viewport.width}.png`,
+          });
+          const filesButton = page.getByRole("button", { name: "Files", exact: true });
+          assert.equal(await filesButton.getAttribute("aria-expanded"), "false");
+          // A folded desktop pane must not strand the user if the split no longer fits.
+          await page.setViewportSize({ width: 820, height: 660 });
+          await reader.waitFor({ state: "hidden" });
+          await activate(filesButton);
+          await contents.waitFor();
+          assert.match(await contents.inputValue(), /const columns/);
+          assert.equal(await page.getByTestId("console").isVisible(), false);
+          await page.setViewportSize(viewport);
+          await reader.getByRole("separator", { name: "Resize Files pane" }).waitFor();
+        } else {
+          assert.equal(
+            await reader.getByRole("button", { name: "Collapse Files pane" }).count(),
+            0,
+          );
+          assert.equal(
+            await reader.getByRole("separator", { name: "Resize Files pane" }).count(),
+            0,
+          );
+        }
         if (phone) {
           await activate(toggle);
         }

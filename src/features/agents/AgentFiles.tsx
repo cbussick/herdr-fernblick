@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FileText, X } from "lucide-react";
+import { FilesPane } from "./FilesPane";
 import { AgentFileExplorer } from "./AgentFileExplorer";
 import { AgentPath } from "./AgentPath";
 import type { Target } from "../../../packages/pi-live-chat/protocol";
@@ -92,19 +93,23 @@ export function AgentFiles({
   onComment,
   onClose,
   pending,
+  folded,
+  onFold,
 }: {
   pane: string;
   target: Target;
   cwd: string;
   canComment: boolean;
   pending: number;
+  folded: boolean;
+  onFold: () => void;
   onComment: OnComment;
   onClose: () => void;
 }) {
   const scope = { pane, target, cwd };
   const [file, setFile] = useState<{ path: string; visit: number } | null>(null);
   return (
-    <aside id="agent-files" className={styles.panel} aria-label="Agent files">
+    <FilesPane folded={folded} onFold={onFold}>
       <header className={styles.header}>
         <div>
           <h2>Files</h2>
@@ -155,6 +160,6 @@ export function AgentFiles({
           onSelect={(path) => setFile((current) => ({ path, visit: (current?.visit ?? 0) + 1 }))}
         />
       </div>
-    </aside>
+    </FilesPane>
   );
 }
