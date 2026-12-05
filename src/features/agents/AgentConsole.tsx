@@ -27,6 +27,7 @@ import {
 import { useChatDraft } from "./chatDrafts";
 import type { ChatDraft, DraftAttachment } from "./chatDrafts";
 import { useLiveChat } from "./useLiveChat";
+import { AgentFiles } from "./AgentFiles";
 import { ChatTranscript } from "./ChatTranscript";
 import { ImageLightbox } from "./ImageLightbox";
 import { PiSessionStatus } from "./PiSessionStatus";
@@ -147,6 +148,8 @@ function PiAgentConsole({
     typeof window === "undefined" ? null : readWhiteboardLink(window.location?.search ?? ""),
   );
   const [boardLinkError, setBoardLinkError] = useState("");
+  const [filesOwner, setFilesOwner] = useState<string | null>(null);
+  const filesButton = useRef<HTMLButtonElement>(null);
   const [chatImageOpen, setChatImageOpen] = useState(false);
   // A pane route still belongs to the first live conversation it observed.
   // Persistence promotion changes the URL, not that identity. Replacements must
@@ -524,6 +527,16 @@ function PiAgentConsole({
     // Queued ordinary-chat attachments stay with their composer.
     sendDraft({ text: board.text, attachments: [], target: expected, board });
   }
+  const filesKey =
+    view === "chat" &&
+    !boardTarget &&
+    snapshot?.version === 2 &&
+    !live.error &&
+    snapshot.status.cwd.startsWith("/") &&
+    snapshot.status.cwd !== "/"
+      ? JSON.stringify([agent.pane_id, targetOf(snapshot), snapshot.status.cwd])
+      : null;
+  const filesOpen = filesKey !== null && filesKey === filesOwner;
   if (suspended) {
     return null;
   }
@@ -541,7 +554,7 @@ function PiAgentConsole({
       </main>
     );
   }
-  return (
+  const conversation = (
     <main className={consoleStyles["console"]} data-testid="console" id="main-content">
       <header className={consoleStyles["console-header"]} data-testid="console-header">
         <IconButton label="Back to overview" onClick={onBack}>
@@ -574,14 +587,28 @@ function PiAgentConsole({
             }
           }}
         />
-        <button
-          type="button"
-          className={consoleStyles["agent-view-toggle"]}
-          aria-label={`Switch to ${view === "chat" ? "Terminal" : "Chat"} view`}
-          onClick={() => setView(view === "chat" ? "terminal" : "chat")}
-        >
-          {view === "chat" ? "Terminal" : "Chat"}
-        </button>
+        <div className={consoleStyles["view-actions"]}>
+          {filesKey && (
+            <button
+              type="button"
+              ref={filesButton}
+              className={consoleStyles["agent-view-toggle"]}
+              aria-expanded={filesOpen}
+              aria-controls={filesOpen ? "agent-files" : undefined}
+              onClick={() => setFilesOwner(filesOpen ? null : filesKey)}
+            >
+              Files
+            </button>
+          )}
+          <button
+            type="button"
+            className={consoleStyles["agent-view-toggle"]}
+            aria-label={`Switch to ${view === "chat" ? "Terminal" : "Chat"} view`}
+            onClick={() => setView(view === "chat" ? "terminal" : "chat")}
+          >
+            {view === "chat" ? "Terminal" : "Chat"}
+          </button>
+        </div>
         <StatusIndicator
           status={initializing ? "unknown" : agent.agent_status}
           label={
@@ -1064,5 +1091,25 @@ function PiAgentConsole({
         />
       ) : null}
     </main>
+  );
+  return (
+    <div className={consoleStyles.split} data-files-open={filesOpen || undefined}>
+      {conversation}
+      {filesOpen && snapshot && (
+        <AgentFiles
+          key={filesKey}
+          pane={agent.pane_id}
+          target={targetOf(snapshot)}
+          cwd={snapshot.status.cwd}
+          canComment={annotations.canBegin}
+          onComment={annotations.begin}
+          pending={annotations.entries.length}
+          onClose={() => {
+            setFilesOwner(null);
+            requestAnimationFrame(() => filesButton.current?.focus());
+          }}
+        />
+      )}
+    </div>
   );
 }

@@ -39,8 +39,11 @@ import type { BoardStore } from "../boards/storage.js";
 import { BoardError } from "../boards/storage.js";
 import { createBoardRoutes } from "./boardRoutes.js";
 import { HttpError } from "./HttpError.js";
+import { agentFileRequestSchema } from "../../src/shared/api/agentFiles.js";
+import { readAgentPath } from "./agentFiles.js";
 import { listWorkspaceFolders } from "./workspaceFolders.js";
 import {
+  matchesTarget,
   targetSchema as chatTargetSchema,
   sendInputSchema,
   modelSelectionSchema,
@@ -172,7 +175,7 @@ function requireSameOrigin(request: IncomingMessage) {
 
 function getAgentRoute(pathname: string) {
   const match = pathname.match(
-    /^\/api\/agents\/([^/]+)(?:\/(output|chat|prompt|stop|tree|tree-page|tree-navigation|skills|compact|models|set-model|thinking-levels|set-thinking-level|save-default|keys|restart|exit|read))?$/,
+    /^\/api\/agents\/([^/]+)(?:\/(output|chat|files|prompt|stop|tree|tree-page|tree-navigation|skills|compact|models|set-model|thinking-levels|set-thinking-level|save-default|keys|restart|exit|read))?$/,
   );
   if (!match) {
     return null;
@@ -421,6 +424,29 @@ async function handleApi(
   const route = getAgentRoute(url.pathname);
   if (!route) {
     return false;
+  }
+
+  if (request.method === "POST" && route.action === "files") {
+    response.setHeader("Cache-Control", "private, no-store");
+    requireSameOrigin(request);
+    const { target, expectedCwd, path } = agentFileRequestSchema.parse(await readJson(request));
+    const agent = await service.getAgent(route.target);
+    const peer = await bridge.resolve(agent);
+    const validate = () => {
+      if (
+        peer.socket.destroyed ||
+        bridge.current(agent) !== peer ||
+        !matchesTarget(peer.snapshot, target) ||
+        peer.snapshot.status.cwd !== expectedCwd
+      ) {
+        throw new HttpError(409, "The agent or working directory changed. Reopen Files.");
+      }
+    };
+    validate();
+    const result = await readAgentPath(peer.snapshot.status.cwd, path);
+    validate();
+    sendJson(response, 200, result);
+    return true;
   }
 
   if (request.method === "POST" && route.action === "read") {

@@ -1,13 +1,37 @@
 import type { ChatMessage } from "../../../packages/pi-live-chat/protocol";
 
-export type AnnotationSource = {
+type MessageSource = {
+  filePath?: never;
   messageId: string;
   quote: string;
   start: number;
   end: number;
 };
+export type FileSource = {
+  filePath: string;
+  firstLine: number;
+  lastLine: number;
+  quote: string;
+  messageId?: never;
+};
+export type AnnotationSource = MessageSource | FileSource;
+
+export function fileLocation(source: FileSource) {
+  const lines =
+    source.firstLine === source.lastLine
+      ? `line ${source.firstLine}`
+      : `lines ${source.firstLine}–${source.lastLine}`;
+  return `${source.filePath}, ${lines}`;
+}
+
 // General feedback has no fabricated response ID, quote, or character offsets.
-type GeneralSource = { messageId?: never; quote?: never; start?: never; end?: never };
+type GeneralSource = {
+  filePath?: never;
+  messageId?: never;
+  quote?: never;
+  start?: never;
+  end?: never;
+};
 export type Annotation = (AnnotationSource | GeneralSource) & { id: string; comment: string };
 export type TextHighlight = { start: number; end: number; id?: string };
 export type AnnotationEditHandler = (id: string, anchor: () => DOMRect) => void;
@@ -25,20 +49,25 @@ export function annotationPrompt(annotations: Array<Annotation>) {
     annotations.some((entry) => entry.messageId === undefined)
       ? annotationGeneralPromptIntro
       : annotationPromptIntro,
-    ...annotations.map((annotation, index) =>
-      annotation.messageId === undefined
-        ? `**Comment ${index + 1}** (general comment)\n\n${annotation.comment}`
-        : `**Comment ${index + 1}** (response ${annotation.messageId}, characters ${annotation.start + 1}–${annotation.end})\n\n${annotation.quote
-            .split("\n")
-            .map((line) => `> ${line}`)
-            .join("\n")}\n\n${annotation.comment}`,
-    ),
+    ...annotations.map((annotation, index) => {
+      if (annotation.quote === undefined) {
+        return `**Comment ${index + 1}** (general comment)\n\n${annotation.comment}`;
+      }
+      const location =
+        annotation.filePath !== undefined
+          ? `file ${fileLocation(annotation)}`
+          : `response ${annotation.messageId}, characters ${annotation.start + 1}–${annotation.end}`;
+      return `**Comment ${index + 1}** (${location})\n\n${annotation.quote
+        .split("\n")
+        .map((line) => `> ${line}`)
+        .join("\n")}\n\n${annotation.comment}`;
+    }),
   ].join("\n\n");
 }
 
 export function annotationHighlights(message: ChatMessage, annotations: Array<Annotation>) {
   return annotations.filter(
-    (entry): entry is Annotation & AnnotationSource =>
+    (entry): entry is Annotation & MessageSource =>
       entry.messageId !== undefined &&
       entry.messageId === message.id &&
       message.text.slice(entry.start, entry.end) === entry.quote,
@@ -65,7 +94,7 @@ export function readAnnotationSelection(
   selection: Selection | null,
   transcript: HTMLElement,
   messages: Array<ChatMessage>,
-): { source: AnnotationSource; range: Range } | null {
+): { source: MessageSource; range: Range } | null {
   if (!selection || selection.isCollapsed || selection.rangeCount !== 1) {
     return null;
   }

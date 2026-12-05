@@ -26,7 +26,7 @@ function annotationLabels(value: string) {
   const parts = [];
   let end = 0;
   for (const match of value.matchAll(
-    /^\*\*(Comment [1-9]\d*)\*\*(?= \((?:response [^\n]*|general comment)\))/gm,
+    /^\*\*(Comment [1-9]\d*)\*\*(?= \((?:(?:response|file) [^\n]*|general comment)\))/gm,
   )) {
     parts.push(value.slice(end, match.index), <strong key={match.index}>{match[1]}</strong>);
     end = match.index + match[0].length;

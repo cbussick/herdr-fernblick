@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentFileResponseSchema } from "./agentFiles";
 import type { TreePageRequest } from "../../../packages/pi-live-chat/treeProtocol";
 import {
   agentsResponseSchema,
@@ -176,6 +177,22 @@ export async function createAgent(input: CreateAgentRequest) {
     body: JSON.stringify(createAgentRequestSchema.parse(input)),
   });
   return createAgentResponseSchema.parse(body).agent;
+}
+
+export async function getAgentFile(
+  pane: string,
+  target: Target,
+  expectedCwd: string,
+  path: string,
+  signal: AbortSignal,
+) {
+  const result = await request(`/api/agents/${encodeURIComponent(pane)}/files`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target, expectedCwd, path }),
+    signal,
+  });
+  return agentFileResponseSchema.parse(result);
 }
 
 export async function getWorkspaceFolders(path: string | undefined, signal: AbortSignal) {

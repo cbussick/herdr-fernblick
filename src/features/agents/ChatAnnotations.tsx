@@ -2,7 +2,11 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CloseIcon, MessageIcon, PencilIcon, SendIcon, TrashIcon } from "../../shared/ui/Icons";
 import a11yStyles from "../../styles/accessibility.module.css";
-import { positionAnnotationPopover, positionTouchAnnotationAction } from "./annotations";
+import {
+  fileLocation,
+  positionAnnotationPopover,
+  positionTouchAnnotationAction,
+} from "./annotations";
 import type { ChatAnnotations } from "./useChatAnnotations";
 import styles from "./ChatAnnotations.module.css";
 
@@ -141,6 +145,7 @@ export function AnnotationTray({
             {annotations.entries.map((entry, index) => (
               <li key={entry.id}>
                 <div className={styles.note}>
+                  {entry.filePath !== undefined && <small>{fileLocation(entry)}</small>}
                   {entry.quote !== undefined ? (
                     <blockquote>{entry.quote}</blockquote>
                   ) : (
@@ -246,6 +251,9 @@ export function AnnotationPopover({
           <CloseIcon />
         </button>
       </div>
+      {editor.source?.filePath !== undefined && (
+        <small className={styles.location}>{fileLocation(editor.source)}</small>
+      )}
       {editor.source ? <blockquote>{editor.source.quote}</blockquote> : null}
       <label htmlFor="annotation-comment" className={a11yStyles["sr-only"]}>
         Your comment

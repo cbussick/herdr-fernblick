@@ -240,6 +240,27 @@ describe("annotation draft ownership", () => {
     await act(async () => api.save());
     expect(api!.entries).toEqual([]);
   });
+  it("keeps a file passage and its line range through review, edit and mixed feedback", async () => {
+    const source = {
+      filePath: "/project/layout.ts",
+      firstLine: 3,
+      lastLine: 4,
+      quote: "line one\nline two",
+    };
+    await act(async () => api.begin(source, anchor));
+    await act(async () => api.setComment("Simplify."));
+    await act(async () => api.save());
+    await add();
+    await act(async () => api.edit(api.entries[0], anchor));
+    await act(async () => api.setComment("Keep these together."));
+    await act(async () => api.save());
+    const prompt = annotationPrompt(api!.entries);
+    expect(prompt).toContain(
+      "**Comment 1** (file /project/layout.ts, lines 3–4)\n\n> line one\n> line two\n\nKeep these together.",
+    );
+    expect(prompt).toContain("**Comment 2** (response response-1,");
+    expect(api!.entries[0]).toMatchObject(source);
+  });
   it("adds, edits and removes comments without any transport side effect", async () => {
     await add();
     expect(api!.entries).toHaveLength(1);

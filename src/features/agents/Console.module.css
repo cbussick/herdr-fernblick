@@ -1,6 +1,27 @@
 /* Component state selectors refine their base controls. */
 /* stylelint-disable no-descending-specificity */
 
+.split {
+  display: contents;
+}
+
+.split[data-files-open] {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  container: conversation / inline-size;
+}
+
+.split > .console {
+  flex: 1;
+}
+
+@container conversation (width < 46rem) {
+  .split[data-files-open] > .console {
+    display: none;
+  }
+}
+
 .console {
   --chat-content-max-width: 68.75rem;
   --chat-composer-padding: var(--space-4);
@@ -44,7 +65,9 @@
   justify-self: end;
 }
 
-.console-header > .agent-view-toggle {
+.console-header > .view-actions {
+  display: flex;
+  gap: var(--space-1);
   grid-column: 4;
   grid-row: 2;
 }
@@ -784,7 +807,7 @@
     padding-inline: var(--space-6);
   }
 
-  .console-header > .agent-view-toggle {
+  .console-header > .view-actions {
     grid-column: 5;
     grid-row: 1;
   }

@@ -241,6 +241,22 @@ images. Existing Pi sessions need `/reload` for paged paths; older peers show a
 reload notice. Tree data and navigation use
 the direct Pi bridge, never session-file reads or terminal command injection.
 
+### Read and annotate project files
+
+In live Pi chat, open **Files** to browse the agent’s reported working directory on
+the backend machine. On wide screens the reader sits to the right of chat; on
+narrow screens **Close files** takes you back. Select text, choose **Comment on
+selection**, and add your note. Review and send it from chat alongside any
+conversation comments. Pi receives the filename, original line range, quoted
+passage and feedback, not the whole file. Reading and commenting never edit the
+file. Reopen a file to see later changes.
+
+Files shows visible directories and regular UTF-8 text files (previews up to
+256 KiB). It does not follow symlinks, open dot-prefixed entries, or browse
+from the filesystem root. The root comes from the live agent, not an arbitrary
+browser-supplied path. People with access to this private dashboard can read
+project files readable by the backend user; keep it tailnet-only.
+
 ### Local images in chat
 
 Markdown images can refer to an absolute path on the VPS:

@@ -161,6 +161,24 @@ for (const engine of [chromium, webkit]) {
             },
           });
         }
+        if (url.endsWith("/files")) {
+          const request = route.request().postDataJSON();
+          assert.deepEqual(request.target, target);
+          assert.equal(request.expectedCwd, snapshot.status.cwd);
+          if (!request.path) {
+            return route.fulfill({
+              json: {
+                kind: "directory",
+                entries: [{ name: "layout.ts", directory: false }],
+                truncated: false,
+              },
+            });
+          }
+          assert.equal(request.path, "layout.ts");
+          return route.fulfill({
+            json: { kind: "file", text: "// Layout\r\nconst columns = 2;\r\n" },
+          });
+        }
         if (url.endsWith("/prompt")) {
           sends.push(route.request().postDataJSON());
           if (hold) {
@@ -297,6 +315,53 @@ for (const engine of [chromium, webkit]) {
       assert.equal(await action.count(), 0, "passage comments still require a selection");
       const generalAction = page.getByRole("button", { name: "Add general comment", exact: true });
       const activate = (locator) => (touch ? locator.tap() : locator.click());
+      // Pass "files" after the browser:width argument to exercise the file reader
+      // separately from the long transcript-selection audit.
+      if (process.argv[4] === "files") {
+        await activate(page.getByRole("button", { name: "Files", exact: true }));
+        const reader = page.getByRole("complementary", { name: "Agent files" });
+        await activate(reader.getByRole("button", { name: "layout.ts" }));
+        const contents = reader.getByRole("textbox", { name: "File contents" });
+        await contents.focus();
+        await contents.evaluate((node) => {
+          const start = node.value.indexOf("const");
+          node.setSelectionRange(start, node.value.indexOf(";", start) + 1);
+        });
+        assert.deepEqual(
+          await contents.evaluate((node) => ({
+            quote: node.value.slice(node.selectionStart, node.selectionEnd),
+            focused: node === document.activeElement,
+          })),
+          { quote: "const columns = 2;", focused: true },
+        );
+        const consoleBox = await page.getByTestId("console").boundingBox();
+        if (viewport.width >= 1194) {
+          const panel = await reader.boundingBox();
+          assert.ok(consoleBox && panel && panel.x >= consoleBox.x + consoleBox.width - 1);
+        } else if (viewport.width === 390) {
+          assert.equal(consoleBox, null);
+        }
+        await reader.getByText("Line 2", { exact: true }).waitFor();
+        await page.screenshot({ path: `${out}/files-${engine.name()}-${viewport.width}.png` });
+        await activate(reader.getByRole("button", { name: "Comment on selection" }));
+        await save("Can we make this responsive?");
+        assert.equal(sends.length, 0, "saving a file comment must not send a prompt");
+        await activate(reader.getByRole("button", { name: /Back to chat/ }));
+        const fileReview = tray.getByRole("button", { name: /1 pending comment/ });
+        if ((await fileReview.getAttribute("aria-expanded")) !== "true") {
+          await activate(fileReview);
+        }
+        await tray.getByText("/projects/fernblick/layout.ts, line 2").waitFor();
+        await activate(tray.getByRole("button", { name: "Send comment", exact: true }));
+        await tray.waitFor({ state: "hidden" });
+        assert.match(
+          sends[0].text,
+          /layout\.ts, line 2\)\n\n> const columns = 2;\n\nCan we make this responsive\?/,
+        );
+        assert.deepEqual(errors, []);
+        report(`${engine.name()} ${viewport.width}: file annotation flow passed`);
+        continue;
+      }
       assert.equal(await generalAction.count(), 0, "general feedback cannot start a batch");
       assert.equal(await tray.count(), 0);
       const typography = page.locator('[data-annotation-source="a5"]');

@@ -223,7 +223,7 @@ export function useChatAnnotations(
     }
     setCandidate(null);
     setEditor({
-      source: entry.messageId === undefined ? null : entry,
+      source: entry.quote === undefined ? null : entry,
       target: owner,
       id: entry.id,
       comment: entry.comment,
