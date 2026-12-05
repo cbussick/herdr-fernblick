@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForgetChatDraft } from "./chatDrafts";
 import { deleteChat, getSavedChats, resumeChat } from "../../shared/api/apiClient";
 import type { Agent, SavedChat, Workspace } from "../../shared/api/contracts";
 import { ResumeChatDialog } from "./ResumeChatDialog";
@@ -85,6 +86,7 @@ export function PastChats({
       }
     },
   });
+  const forgetDraft = useForgetChatDraft();
   const deletion = useMutation({
     mutationFn: deleteChat,
     onSuccess: async (result, id) => {
@@ -94,6 +96,9 @@ export function PastChats({
         (current: Awaited<ReturnType<typeof getSavedChats>> | undefined) =>
           current ? { ...current, chats: current.chats.filter((chat) => chat.id !== id) } : current,
       );
+      if (result.sessionId) {
+        forgetDraft(result.sessionId);
+      }
       setChatToDelete(null);
       onRemoved();
       void client.invalidateQueries({ queryKey: ["saved-chats"] });

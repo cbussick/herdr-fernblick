@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import type { Agent } from "../../shared/api/contracts";
 import type { Snapshot } from "../../../packages/pi-live-chat/protocol";
 import { AgentConsole } from "./AgentConsole";
+import { ChatDraftsProvider } from "./ChatDraftsProvider";
 import { PaneConsole } from "./PaneConsole";
 import { MessageBranchDialog } from "./MessageBranchDialog";
 import { ConversationTreeDialog } from "./ConversationTreeDialog";
@@ -184,6 +185,102 @@ it.each([
     expect(testText(renderer.root.findByType("label"))).toBe(`Message ${title}`);
   }
 });
+
+// Replacing the pane boundary mirrors navigation: the previous console (and its
+// mutation observer) is gone. Only the page-level draft provider survives.
+async function visitConversation(id: string, page = "same-page") {
+  const snapshot = mocks.live.snapshot!;
+  mocks.live.snapshot = { ...snapshot, identity: { ...snapshot.identity, sessionId: id } };
+  await act(async () =>
+    renderer.update(
+      <QueryClientProvider client={client}>
+        <ChatDraftsProvider key={page}>
+          <PaneConsole key={id} agent={agent} expectedSessionId={id} onBack={() => {}} />
+        </ChatDraftsProvider>
+      </QueryClientProvider>,
+    ),
+  );
+}
+const editText = (value: string) =>
+  act(async () =>
+    dispatchTestEvent(renderer.root.findByType("textarea"), "onChange", { target: { value } }),
+  );
+const addDraftFiles = (...names: Array<string>) =>
+  act(async () =>
+    dispatchTestEvent(renderer.root.findByProps({ type: "file" }), "onChange", {
+      target: { files: names.map((name) => new File(["image"], name, { type: "image/png" })) },
+    }),
+  );
+const draftFiles = () =>
+  renderer.root
+    .findAllByProps({ "aria-label": "Image attachments" })
+    .flatMap((row) => row.findAllByType("img").map((img) => readTestProp(img, "alt")));
+
+it("restores text and ordered attachments per conversation, including image-only drafts, until reload", async () => {
+  await visitConversation("A");
+  await editText("For A only");
+  await addDraftFiles("one.png", "two.png");
+  const url = readTestProp(renderer.root.findByProps({ alt: "one.png" }), "src");
+  if (typeof url !== "string") {
+    throw new Error("Missing attachment preview");
+  }
+  await visitConversation("B");
+  expect(renderer.root.findByType("textarea").props.value).toBe("");
+  expect(draftFiles()).toEqual([]);
+  await addDraftFiles("for-b.png");
+  await visitConversation("A");
+  expect(renderer.root.findByType("textarea").props.value).toBe("For A only");
+  expect(draftFiles()).toEqual(["one.png", "two.png"]);
+  expect(renderer.root.findByProps({ alt: "one.png" }).props.src).toBe(url);
+  expect(await (await fetch(url)).text()).toBe("image");
+  await visitConversation("B");
+  expect(draftFiles()).toEqual(["for-b.png"]);
+  await visitConversation("A", "fresh-page");
+  await expect(fetch(url)).rejects.toThrow();
+  expect(renderer.root.findByType("textarea").props.value).toBe("");
+  expect(draftFiles()).toEqual([]);
+  expect(mocks.upload).not.toHaveBeenCalled();
+  expect(mocks.command).not.toHaveBeenCalled();
+});
+
+it.each(["ack", "failure"])(
+  "applies a late %s only to the sending conversation",
+  async (outcome) => {
+    let finish!: () => void;
+    mocks.command.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        finish = () =>
+          outcome === "ack"
+            ? resolve({ type: "ack", outcome: "invoked" })
+            : reject(new Error("delivery uncertain"));
+      }),
+    );
+    await visitConversation("A");
+    await editText("Same text");
+    await addDraftFiles("a.png");
+    await act(async () =>
+      dispatchTestEvent(renderer.root.findByType("form"), "onSubmit", { preventDefault() {} }),
+    );
+    await flush();
+    await visitConversation("B");
+    await editText("Same text");
+    await addDraftFiles("b.png");
+    await visitConversation("A");
+    expect(renderer.root.findByType("textarea").props.readOnly).toBe(true);
+    await visitConversation("B");
+    await act(async () => finish());
+    await flush();
+    expect(renderer.root.findByType("textarea").props.value).toBe("Same text");
+    expect(draftFiles()).toEqual(["b.png"]);
+    await visitConversation("A");
+    expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
+    expect(renderer.root.findByType("textarea").props.value).toBe(
+      outcome === "ack" ? "" : "Same text",
+    );
+    expect(draftFiles()).toEqual(outcome === "ack" ? [] : ["a.png"]);
+    expect(mocks.command).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("preserves a draft typed in the shell while Pi is starting", async () => {
   const tab = {

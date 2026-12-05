@@ -217,6 +217,10 @@ The extension connects persistently to
 both the backend and Pi/Herdr environment for a separate instance. No additional
 TCP port is opened.
 
+In this browser tab, switching away from a Pi conversation and coming back restores
+its unsent text and attached images in order. Drafts are held only in memory:
+refreshing or closing the page discards them. Images upload only when you send.
+
 Chat uses public Pi branch history and live events, **not JSONL files, pane text,
 or footer scraping**. Busy/concurrent sends are rejected; there is no queue.
 An ACK means only that Pi's void send method was invoked, not guaranteed

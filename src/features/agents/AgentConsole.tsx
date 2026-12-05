@@ -24,6 +24,8 @@ import {
   uploadImage,
   navigateAgentTree,
 } from "../../shared/api/apiClient";
+import { useChatDraft } from "./chatDrafts";
+import type { ChatDraft, DraftAttachment } from "./chatDrafts";
 import { useLiveChat } from "./useLiveChat";
 import { ChatTranscript } from "./ChatTranscript";
 import { ImageLightbox } from "./ImageLightbox";
@@ -61,11 +63,10 @@ interface AgentConsoleProps {
   onViewChange?: (view: "chat" | "terminal" | "whiteboard", sessionId?: string) => void;
 }
 type AgentView = "chat" | "terminal";
-type Attachment = { file?: File; id?: string; previewUrl: string };
 type SendProgress = { kind: "uploading"; image: number; total: number } | { kind: "sending" };
 type OutgoingDraft = {
   text: string;
-  attachments: Array<Attachment>;
+  attachments: Array<DraftAttachment>;
   target: Target;
   board?: BoardPromptContext;
   annotationIds?: Array<string>;
@@ -132,14 +133,7 @@ function PiAgentConsole({
   composer,
 }: AgentConsoleProps) {
   const target = getAgentTarget(agent);
-  const [localPrompt, setLocalPrompt] = useState("");
-  const prompt = composer?.text ?? localPrompt;
-  const setPrompt = composer?.setText ?? setLocalPrompt;
-  const [attachments, setAttachments] = useState<Array<Attachment>>([]);
   const [attachmentPreview, setAttachmentPreview] = useState<string | null>(null);
-  const attachmentPreviewIndex = attachments.findIndex(
-    (image) => image.previewUrl === attachmentPreview,
-  );
   const [attachmentError, setAttachmentError] = useState("");
   const [treeTarget, setTreeTarget] = useState<Target | null>(null);
   const [branchPoint, setBranchPoint] = useState<{ identity: Target; message: ChatMessage } | null>(
@@ -154,8 +148,6 @@ function PiAgentConsole({
   );
   const [boardLinkError, setBoardLinkError] = useState("");
   const [chatImageOpen, setChatImageOpen] = useState(false);
-  const uploadedIds = useRef(new Map<File, string>());
-  const previews = useRef(new Set<string>());
   // A pane route still belongs to the first live conversation it observed.
   // Persistence promotion changes the URL, not that identity. Replacements must
   // not inherit its board or silently receive its unsent message.
@@ -185,6 +177,18 @@ function PiAgentConsole({
     expectedSessionId && live.snapshot && live.snapshot.identity.sessionId !== expectedSessionId,
   );
   const snapshot = sessionMismatch ? undefined : live.snapshot;
+  const {
+    draft: editor,
+    text: prompt,
+    attachments,
+    sending,
+  } = useChatDraft(
+    expectedSessionId ?? snapshot?.identity.sessionId ?? agent.pi_session_id,
+    composer?.text ?? "",
+  );
+  const attachmentPreviewIndex = attachments.findIndex(
+    (image) => image.previewUrl === attachmentPreview,
+  );
   const reportSession = useEffectEvent((id: string) => onSession?.(id));
   const liveSessionId = snapshot?.identity.sessionId;
   useEffect(() => {
@@ -252,7 +256,6 @@ function PiAgentConsole({
     snapshot,
     Boolean(snapshot && !live.error),
   );
-  const sendLock = useRef(false);
   const [sendProgress, setSendProgress] = useState<SendProgress | null>(null);
   const [sendErrorDismissed, setSendErrorDismissed] = useState(false);
   const [followRequest, setFollowRequest] = useState(0);
@@ -288,12 +291,7 @@ function PiAgentConsole({
         return;
       }
       if (result.prompt) {
-        clearAttachments();
-        setPrompt(result.prompt.text);
-        setAttachments(
-          result.prompt.attachments.map((id) => ({ id, previewUrl: `/api/uploads/${id}` })),
-        );
-        send.reset();
+        restorePrompt(result.prompt.text, result.prompt.attachments);
       }
       setBranchPoint(null);
     },
@@ -316,7 +314,7 @@ function PiAgentConsole({
     }
   }
   const send = useMutation({
-    mutationFn: async (draft: OutgoingDraft) => {
+    mutationFn: async (draft: OutgoingDraft & { owner: ChatDraft }) => {
       if (draft.board) {
         const request: Parameters<typeof boardApi.prompt>[1] = {
           target: draft.target,
@@ -335,7 +333,7 @@ function PiAgentConsole({
         if (attachment.id) {
           ids.push(attachment.id);
         } else if (attachment.file) {
-          let id = uploadedIds.current.get(attachment.file);
+          let id = draft.owner.uploadedIds.get(attachment.file);
           if (!id) {
             setSendProgress({
               kind: "uploading",
@@ -349,7 +347,7 @@ function PiAgentConsole({
                 cause: error,
               });
             }
-            uploadedIds.current.set(attachment.file, id);
+            draft.owner.uploadedIds.set(attachment.file, id);
           }
           ids.push(id);
         }
@@ -368,26 +366,15 @@ function PiAgentConsole({
         resetSend();
         return;
       }
-      setPrompt((current) => (current === draft.text ? "" : current));
-      setAttachments((current) =>
-        current.filter((attachment) => !draft.attachments.includes(attachment)),
-      );
-      for (const attachment of draft.attachments) {
-        if (previews.current.delete(attachment.previewUrl)) {
-          URL.revokeObjectURL(attachment.previewUrl);
-        }
-        if (attachment.file) {
-          uploadedIds.current.delete(attachment.file);
-        }
-      }
+      draft.owner.acknowledge(draft.text, draft.attachments);
       setAttachmentPreview((current) =>
         draft.attachments.some((image) => image.previewUrl === current) ? null : current,
       );
       setAttachmentError("");
       resetSend();
     },
-    onSettled: () => {
-      sendLock.current = false;
+    onSettled: (_result, _error, draft) => {
+      draft.owner.endSend();
       setSendProgress(null);
     },
     gcTime: 0,
@@ -395,6 +382,7 @@ function PiAgentConsole({
     // ACK confirms forwarding only. No Pi receipt, hidden backup, or automatic retry.
   });
   const resetSend = send.reset;
+  const composerSending = sending || send.isPending;
   const annotations = useChatAnnotations(
     snapshot,
     view === "chat" &&
@@ -404,7 +392,7 @@ function PiAgentConsole({
       !chatImageOpen &&
       attachmentPreviewIndex < 0,
     outputRef,
-    send.isPending,
+    composerSending,
   );
   const stop = useMutation({
     mutationFn: () => {
@@ -431,15 +419,6 @@ function PiAgentConsole({
     mutationFn: (key: KeyName) => sendAgentKey(target, key),
     retry: false,
   });
-  useEffect(() => {
-    const urls = previews.current;
-    return () => {
-      for (const url of urls) {
-        URL.revokeObjectURL(url);
-      }
-    };
-  }, []);
-  const composerSending = send.isPending;
   // Local progress describes work we are awaiting; Pi's handoff guard is not a receipt.
   const sendNotice = composerSending
     ? sendProgress?.kind === "uploading"
@@ -454,7 +433,7 @@ function PiAgentConsole({
     !live.error &&
     !snapshot.busy &&
     !snapshot.sendPending &&
-    !send.isPending &&
+    !composerSending &&
     !compact.pending &&
     !branch.isPending &&
     !branchPoint,
@@ -477,13 +456,10 @@ function PiAgentConsole({
       annotationIds: annotations.entries.map((entry) => entry.id),
     });
   }
-  function clearAttachments() {
-    for (const url of previews.current) {
-      URL.revokeObjectURL(url);
-    }
-    previews.current.clear();
-    uploadedIds.current.clear();
-    setAttachments([]);
+  function restorePrompt(text: string, ids: Array<string>) {
+    editor.setText(text);
+    editor.replaceAttachments(ids.map((id) => ({ id, previewUrl: `/api/uploads/${id}` })));
+    send.reset();
     setAttachmentPreview(null);
     setAttachmentError("");
   }
@@ -505,29 +481,23 @@ function PiAgentConsole({
         ? `Choose up to ${MAX_IMAGES} PNG, JPEG, GIF or WebP images, at most 10 MiB each.`
         : "",
     );
-    const additions = valid.slice(0, MAX_IMAGES - attachments.length).map((file) => {
-      const previewUrl = URL.createObjectURL(file);
-      previews.current.add(previewUrl);
-      return { file, previewUrl };
-    });
-    setAttachments((current) => [...current, ...additions]);
+    editor.addFiles(valid.slice(0, MAX_IMAGES - attachments.length));
   }
   function changePrompt(text: string) {
     if (send.isError) {
       send.reset();
     }
-    setPrompt(text);
+    editor.setText(text);
   }
   function sendDraft(draft: OutgoingDraft) {
     // React's pending state may not have rendered before a second tap/shortcut.
-    if (sendLock.current || compact.locked()) {
+    if (compact.locked() || !editor.beginSend()) {
       return;
     }
-    sendLock.current = true;
     setSendErrorDismissed(false);
     setFollowRequest((request) => request + 1);
     setSendProgress({ kind: "sending" });
-    send.mutate(draft);
+    send.mutate({ ...draft, owner: editor });
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -832,12 +802,7 @@ function PiAgentConsole({
                           if (attachmentPreview === attachment.previewUrl) {
                             setAttachmentPreview(null);
                           }
-                          if (previews.current.delete(attachment.previewUrl)) {
-                            URL.revokeObjectURL(attachment.previewUrl);
-                          }
-                          setAttachments((current) =>
-                            current.filter((value) => value !== attachment),
-                          );
+                          editor.remove(attachment);
                         }}
                       >
                         <CloseIcon />
@@ -880,7 +845,7 @@ function PiAgentConsole({
                 onCompact={(expected) => {
                   if (
                     canForward &&
-                    !sendLock.current &&
+                    !editor.snapshot().sending &&
                     !stop.isPending &&
                     !treeTarget &&
                     !boardTarget &&
@@ -1047,12 +1012,7 @@ function PiAgentConsole({
             composerSending
           }
           onClose={() => setTreeTarget(null)}
-          onRestorePrompt={(text, ids) => {
-            clearAttachments();
-            setPrompt(text);
-            setAttachments(ids.map((id) => ({ id, previewUrl: `/api/uploads/${id}` })));
-            send.reset();
-          }}
+          onRestorePrompt={restorePrompt}
         />
       ) : null}
       {boardLinkError ? (
