@@ -83,6 +83,22 @@ describe("Markdown image previews", () => {
     expect(focusOpener).toHaveBeenCalledOnce();
   });
 
+  it("loads a labeled wiki image only on activation and explains a failed shorthand lookup", async () => {
+    await render("[[/mnt/data/wordmarks/comparison|Artwork]]");
+    expect(renderer.root.findAllByType("img")).toHaveLength(0);
+    await act(async () => dispatchTestEvent(renderer.root.findByType("a"), "onClick", click()));
+    const modal = renderer.root.findByType("dialog");
+    const image = modal.findByType("img");
+    expect(image.props.alt).toBe("Artwork");
+    expect(image.props.src).toBe(
+      "/api/local-images?path=%2Fmnt%2Fdata%2Fwordmarks%2Fcomparison&match=stem",
+    );
+    await act(async () => dispatchTestEvent(image, "onError"));
+    expect(modal.findByType("p").children).toEqual([
+      expect.stringContaining("exact image extension"),
+    ]);
+  });
+
   it("opens even unavailable images in the lightbox and keeps the external link after failure", async () => {
     await render("![Design](https://example.com/missing.png)");
     await act(async () => dispatchTestEvent(renderer.root.findByType("img"), "onError"));

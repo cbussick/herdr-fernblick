@@ -186,6 +186,19 @@ describe("ChatMessageText formatting", () => {
     },
   );
 
+  it.each(["comparison", "comparison.png"])(
+    "previews local wiki links to %s on demand, without an inline image",
+    (target) => {
+      const html = renderToStaticMarkup(
+        <ChatMessageText text={`[[${target}|Logo]]`} cwd="/images" />,
+      );
+      expect(html).toContain(`href="/api/local-images?path=%2Fimages%2F${target}`);
+      expect(html).toContain('aria-haspopup="dialog"');
+      expect(html).toContain(">Logo</a>");
+      expect(html).not.toContain("<img");
+    },
+  );
+
   it("supports absolute and web wiki embeds without requiring a cwd", () => {
     const html = renderToStaticMarkup(
       <ChatMessageText text="![[/mnt/data/moth.svg]] ![[https://example.com/a.svg?q=1|Web]]" />,
@@ -201,6 +214,7 @@ describe("ChatMessageText formatting", () => {
     const targets = [
       "//host/a.png",
       "file:///tmp/a.png",
+      "sandbox:/mnt/data/comparison.png",
       "data:image/png;base64,AA",
       "javascript%3Aalert(1)",
       "%2Ftmp/a.png",
@@ -219,7 +233,7 @@ describe("ChatMessageText formatting", () => {
       expect(html).not.toContain("<img");
     }
     const html = renderToStaticMarkup(
-      <ChatMessageText text="[[relative.md]] ![[relative.png]] ![[relative.svg]] ![[https://example.com/a.xml]] ![[/tmp/a.pdf]]" />,
+      <ChatMessageText text="[[relative.md]] [[comparison]] ![[comparison]] ![[relative.png]] ![[relative.svg]] ![[https://example.com/comparison]] ![[https://example.com/a.xml]] ![[/tmp/a.pdf]]" />,
     );
     expect(html).not.toContain("<a ");
     expect(html).not.toContain("<img");

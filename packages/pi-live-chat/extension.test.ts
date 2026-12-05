@@ -1990,7 +1990,9 @@ it.each(["interactive", "extension"])(
       ok: true,
       data: { expiresAt: Date.now() + 60_000 },
     });
-    await before;
+    expect(await before).toContainEqual({
+      systemPrompt: expect.stringContaining("![Preview](/absolute/path/to/image.png)"),
+    });
     expect(t.pi.getActiveTools()).toEqual([
       "read",
       "bash",

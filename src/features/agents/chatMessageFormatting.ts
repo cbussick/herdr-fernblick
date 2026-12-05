@@ -8,7 +8,12 @@ import { gfmTable } from "micromark-extension-gfm-table";
 import { gfmTaskListItem } from "micromark-extension-gfm-task-list-item";
 import type { Nodes } from "mdast";
 import { splitMessageLinks } from "./chatMessageLinks.js";
-import { localImageSource, resolveLocalPath } from "../../shared/localImages.js";
+import {
+  localImageSource,
+  resolveLocalPath,
+  wikiImageSource,
+  wikiImageSuffix,
+} from "../../shared/localImages.js";
 
 type TextPart =
   | { kind: "text"; start: number; end: number }
@@ -47,7 +52,7 @@ type ContainerPart = {
 };
 type FormattedPart =
   | ContainerPart
-  | (Omit<ContainerPart, "kind"> & { kind: "link" | "image"; href: string });
+  | (Omit<ContainerPart, "kind"> & { kind: "link" | "imageLink" | "image"; href: string });
 export type MessagePart = TextPart | FormattedPart;
 
 function webDestination(value: string) {
@@ -145,19 +150,13 @@ export function formatMessageText(text: string, cwd?: string): Array<MessagePart
       const fileHref = path
         ? `file://${path.split("/").map(encodeURIComponent).join("/")}`
         : undefined;
-      const href =
-        backslashes % 2 !== 0
-          ? undefined
-          : embed
-            ? (webHref ?? localImageSource(target, cwd))
-            : (webHref ?? fileHref);
+      const localImage = path ? wikiImageSource(path) : undefined;
+      const imageHref =
+        webHref && wikiImageSuffix.test(new URL(webHref).pathname) ? webHref : localImage;
+      const href = embed ? imageHref : (localImage ?? webHref ?? fileHref);
       const labelStart = matchStart + (embed ? 3 : 2) + (separator === -1 ? 0 : separator + 1);
       const labelEnd = matchEnd - 2;
-      // Wiki embeds require an image suffix. The backend validates local bytes.
-      const imageTarget = /\.(?:png|jpe?g|gif|webp|svg)$/i.test(
-        webHref ? new URL(webHref).pathname : (path ?? ""),
-      );
-      if (href && labelStart < labelEnd && (!embed || imageTarget)) {
+      if (backslashes % 2 === 0 && href && labelStart < labelEnd) {
         parts.push(
           embed
             ? {
@@ -169,10 +168,11 @@ export function formatMessageText(text: string, cwd?: string): Array<MessagePart
                 children: [syntax(matchStart, matchEnd)],
               }
             : {
-                kind: "link",
+                kind: localImage ? "imageLink" : "link",
                 start: matchStart,
                 end: matchEnd,
                 href,
+                alt: text.slice(labelStart, labelEnd),
                 children: [
                   syntax(matchStart, labelStart),
                   literal(labelStart, labelEnd),

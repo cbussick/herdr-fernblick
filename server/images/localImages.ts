@@ -1,8 +1,13 @@
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, opendir, stat } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import { imageTypes } from "../../packages/pi-live-chat/images.js";
 import { MAX_IMAGE_BYTES } from "../../packages/pi-live-chat/protocol.js";
-import { isLocalImagePath } from "../../src/shared/localImages.js";
+import {
+  isLocalImagePath,
+  isWikiImageStem,
+  wikiImageSuffix,
+} from "../../src/shared/localImages.js";
 import { isSvgPreview } from "./svgPreview.js";
 
 export class LocalImageError extends Error {
@@ -17,13 +22,46 @@ export class LocalImageError extends Error {
 const unsupported = () =>
   new LocalImageError(415, "Local image must be PNG, JPEG, GIF, WebP or a supported .svg file");
 
+// Only inspect the stated parent directory. Do not normalize its path:
+// a symlink followed by ".." must keep its filesystem meaning.
+async function resolveWikiImageStem(path: string) {
+  if (!isWikiImageStem(path)) {
+    throw new LocalImageError(400, "An extensionless image name is required");
+  }
+  const stem = basename(path);
+  let match: string | undefined;
+  for await (const entry of await opendir(dirname(path))) {
+    if (!entry.name.startsWith(stem + ".") || entry.name.replace(wikiImageSuffix, "") !== stem) {
+      continue;
+    }
+    const candidate = path + entry.name.slice(stem.length);
+    if (
+      !entry.isFile() &&
+      !(entry.isSymbolicLink() && (await stat(candidate).catch(() => undefined))?.isFile())
+    ) {
+      continue;
+    }
+    if (match) {
+      throw new LocalImageError(409, "Multiple images match; include the file extension");
+    }
+    match = candidate;
+  }
+  if (!match) {
+    throw new LocalImageError(404, "No matching image in this directory");
+  }
+  return match;
+}
+
 // Read the original on every request. No uploads, copies, path registry or cache.
 // Symlinks and all readable directories are allowed for this private VPS app.
-export async function readLocalImage(path: string) {
+export async function readLocalImage(path: string, matchStem = false) {
   if (!isLocalImagePath(path)) {
     throw new LocalImageError(400, "An absolute image path is required");
   }
   try {
+    if (matchStem) {
+      path = await resolveWikiImageStem(path);
+    }
     // Nonblocking open prevents a named pipe from hanging before the file check.
     const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
     try {

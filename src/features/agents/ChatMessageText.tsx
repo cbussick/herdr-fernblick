@@ -15,7 +15,7 @@ import annotationStyles from "./ChatAnnotations.module.css";
 import styles from "./ChatMessageText.module.css";
 
 function previewImages(part: MessagePart): Array<PreviewImage> {
-  if (part.kind === "image") {
+  if (part.kind === "image" || part.kind === "imageLink") {
     return [{ url: part.href, alt: part.alt ?? "" }];
   }
   return "children" in part ? part.children.flatMap(previewImages) : [];
@@ -270,6 +270,7 @@ export function ChatMessageText({
             {content}
           </code>
         );
+      case "imageLink":
       case "link": {
         const images = previewImages(part);
         if (images.length) {

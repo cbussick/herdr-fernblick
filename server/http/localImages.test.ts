@@ -1,5 +1,14 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -100,6 +109,34 @@ it("serves relative Markdown images against the session directory, never the ser
   expect(response.status).toBe(200);
   expect(Buffer.from(await response.arrayBuffer())).toEqual(png);
   expect(await readdir(directory)).toEqual(["Preview #1.png"]);
+});
+
+it("resolves wiki stems only in the named directory and only for a unique filename", async () => {
+  const stem = join(directory, "comparison");
+  const child = join(directory, "child");
+  await mkdir(child);
+  await writeFile(join(child, "comparison.png"), png);
+  await writeFile(stem + ".txt", "not an image");
+  await mkdir(stem + ".gif");
+  const cwdSrc = imageSource(formatMessageText("![[comparison]]", directory));
+  const absSrc = imageSource(formatMessageText(`![[${stem}|Artwork]]`));
+  expect(cwdSrc).toBeDefined();
+  expect(cwdSrc).toBe(absSrc);
+  const request = () => fetch(base + cwdSrc);
+  expect((await request()).status).toBe(404);
+
+  await writeFile(stem + ".PnG", png);
+  const unique = await request();
+  expect(unique.headers.get("Content-Type")).toBe("image/png");
+  expect(Buffer.from(await unique.arrayBuffer())).toEqual(png);
+  // Markdown and exact-path requests must not start probing for extensions.
+  expect((await image(stem)).status).toBe(404);
+
+  await writeFile(stem + ".webp", Buffer.from("RIFF0000WEBP"));
+  const ambiguous = await request();
+  expect(ambiguous.status).toBe(409);
+  expect(await ambiguous.json()).toEqual({ error: expect.stringMatching(/extension/i) });
+  expect((await image(stem + ".PnG")).status).toBe(200);
 });
 
 it.each([

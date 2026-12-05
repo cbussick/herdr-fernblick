@@ -230,7 +230,10 @@ async function handleApi(
     if (site && site !== "same-origin" && site !== "none") {
       throw new HttpError(403, "Cross-origin request rejected");
     }
-    const { bytes, mimeType } = await readLocalImage(url.searchParams.get("path") ?? "");
+    const { bytes, mimeType } = await readLocalImage(
+      url.searchParams.get("path") ?? "",
+      url.searchParams.get("match") === "stem",
+    );
     if (mimeType === "image/svg+xml") {
       response.setHeader("Content-Security-Policy", svgPreviewPolicy);
       response.setHeader("Content-Type", "image/svg+xml; charset=utf-8");

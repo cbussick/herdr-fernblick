@@ -1,3 +1,4 @@
+import { localImageFailureHint } from "../../shared/localImages";
 import { isHtmlElement } from "../../shared/lib/dom";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -15,12 +16,16 @@ interface ImageLightboxProps {
 
 function ExpandedImage({ url, alt }: PreviewImage) {
   const [unavailable, setUnavailable] = useState(false);
-  return unavailable ? (
-    <div className={styles.unavailable} role="img" aria-label="Attachment unavailable">
-      <ImageIcon />
-      <p>Attachment no longer available</p>
-    </div>
-  ) : (
+  if (unavailable) {
+    const hint = localImageFailureHint(url);
+    return (
+      <div className={styles.unavailable} role="img" aria-label={hint ?? "Attachment unavailable"}>
+        <ImageIcon />
+        <p>{hint ?? "Attachment no longer available"}</p>
+      </div>
+    );
+  }
+  return (
     <img src={url} alt={alt} referrerPolicy="no-referrer" onError={() => setUnavailable(true)} />
   );
 }

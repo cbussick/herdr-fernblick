@@ -264,6 +264,20 @@ Paths refer to the backend VPS, not your phone or another agent machine. Local
 `file:` URLs, network paths (`//host/...`) and tilde expansion (`~/...`) are
 unsupported. Plain paths, ordinary links and code examples do not load images.
 
+In chat, `![[/mnt/data/logos/comparison]]` embeds the unique image with that
+name before its extension in `/mnt/data/logos`. `![[comparison]]` does the same
+in the session's working directory. Fernblick matches the name exactly and the
+supported extension case-insensitively. If both `comparison.png` and
+`comparison.svg` exist, include the extension to choose one. There is no search
+of subdirectories or earlier messages. Without `!`, e.g.
+`[[/mnt/data/logos/comparison|Compare logos]]`, the label opens the preview
+on click instead of loading an inline image. Wiki links with other file
+extensions retain their normal file-link behavior.
+
+For generated images, prefer Markdown with the exact absolute filename,
+e.g. `![Comparison](/mnt/data/logos/comparison.png)`. A `sandbox:` prefix
+is not supported.
+
 Use `![[/mnt/data/moth.svg]]` or `![Moth](./moth.svg)` for a native vector
 preview. Chat, the lightbox and **Open link** use the original file, not a PNG
 conversion. Local SVGs must be well-formed UTF-8 SVG documents named `.svg`,

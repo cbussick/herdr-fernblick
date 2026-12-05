@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { localImageFailureHint } from "../../shared/localImages";
 import { ChatImagePreviewLink } from "./ChatImagePreviewLink";
 import styles from "./ChatMessageText.module.css";
 
@@ -16,7 +17,7 @@ export function ChatMarkdownImage({
   const [failedSource, setFailedSource] = useState<string>();
   const content =
     failedSource === src ? (
-      <span>Image unavailable — {alt || "Open image"}</span>
+      <span>{localImageFailureHint(src) ?? `Image unavailable — ${alt || "Open image"}`}</span>
     ) : (
       <img
         className={styles.image}

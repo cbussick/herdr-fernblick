@@ -110,7 +110,18 @@ export default function liveChat(pi: ExtensionAPI) {
       return { action: "handled" };
     }
   });
-  pi.on("before_agent_start", (event, ctx) => boards?.beforeAgentStart(event.prompt, ctx, event));
+  pi.on("before_agent_start", async (event, ctx) => {
+    const board = await boards?.beforeAgentStart(event.prompt, ctx, event);
+    if (!socket || socket.destroyed) {
+      return board;
+    }
+    const imageGuidance =
+      "To show a local image in Fernblick chat, use Markdown with the exact absolute path and file extension, e.g. ![Preview](/absolute/path/to/image.png). Do not prefix local paths with sandbox:.";
+    return {
+      ...board,
+      systemPrompt: `${board?.systemPrompt ?? event.systemPrompt}\n\n${imageGuidance}`,
+    };
+  });
   pi.registerCommand("whiteboard", {
     description: "Open this conversation's Fernblick whiteboard without sending a prompt",
     handler: async (_args, ctx) => {

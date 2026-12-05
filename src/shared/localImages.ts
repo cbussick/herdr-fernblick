@@ -37,9 +37,40 @@ export function resolveLocalPath(destination: string, cwd?: string): string | un
   }
 }
 
+export const wikiImageSuffix = /\.(?:png|jpe?g|gif|webp|svg)$/i;
+
+export function isWikiImageStem(path: string) {
+  return /\/[^/.]+$/.test(path);
+}
+
+const localImageEndpoint = "/api/local-images?";
+const imageUrl = (path: string) => `${localImageEndpoint}path=${encodeURIComponent(path)}`;
+
+// path is already decoded and resolved against the session cwd.
+export function wikiImageSource(path: string): string | undefined {
+  if (wikiImageSuffix.test(path)) {
+    return imageUrl(path);
+  }
+  if (isWikiImageStem(path)) {
+    return imageUrl(path) + "&match=stem";
+  }
+}
+
+export function localImageFailureHint(src: string) {
+  if (src.startsWith(localImageEndpoint)) {
+    const params = new URLSearchParams(src.slice(localImageEndpoint.length));
+    const path = params.get("path");
+    if (path) {
+      return params.get("match") === "stem"
+        ? `No preview for “${path}”. Check the directory and include the exact image extension.`
+        : `Image unavailable at “${path}”.`;
+    }
+  }
+}
+
 export function localImageSource(destination: string, cwd?: string): string | undefined {
   const path = resolveLocalPath(destination, cwd);
   if (path) {
-    return `/api/local-images?path=${encodeURIComponent(path)}`;
+    return imageUrl(path);
   }
 }
