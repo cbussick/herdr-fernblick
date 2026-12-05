@@ -114,40 +114,47 @@ export function AgentFiles({
           <X size={18} />
         </button>
       </header>
-      <AgentFileExplorer
-        scope={scope}
-        selected={file?.path ?? null}
-        onSelect={(path) => setFile((current) => ({ path, visit: (current?.visit ?? 0) + 1 }))}
-      />
-      {file && (
-        <>
-          <div className={styles.location}>
-            <FileText size={16} />
-            <h3>{file.path}</h3>
-          </div>
-          <AgentPath key={file.visit} scope={scope} path={file.path}>
-            {(data) =>
-              data.kind === "file" ? (
-                <FilePassage
-                  path={`${cwd.replace(/\/+$/, "")}/${file.path}`}
-                  text={data.text}
-                  canComment={canComment}
-                  onComment={onComment}
-                />
-              ) : (
-                <p className={styles.notice} role="status">
-                  This file is now a folder. Reopen Files to refresh the explorer.
-                </p>
-              )
-            }
-          </AgentPath>
-        </>
-      )}
-      {pending > 0 && (
-        <button className={styles.review} type="button" onClick={onClose}>
-          Back to chat · {pending} pending {pending === 1 ? "comment" : "comments"}
-        </button>
-      )}
+      <div className={styles.workbench}>
+        <section className={styles.preview} aria-label="File preview">
+          {!file && (
+            <p className={styles.empty}>Select a file in the explorer to read and annotate it.</p>
+          )}
+          {file && (
+            <>
+              <div className={styles.location}>
+                <FileText size={16} />
+                <h3>{file.path}</h3>
+              </div>
+              <AgentPath key={file.visit} scope={scope} path={file.path}>
+                {(data) =>
+                  data.kind === "file" ? (
+                    <FilePassage
+                      path={`${cwd.replace(/\/+$/, "")}/${file.path}`}
+                      text={data.text}
+                      canComment={canComment}
+                      onComment={onComment}
+                    />
+                  ) : (
+                    <p className={styles.notice} role="status">
+                      This file is now a folder. Reopen Files to refresh the explorer.
+                    </p>
+                  )
+                }
+              </AgentPath>
+            </>
+          )}
+          {pending > 0 && (
+            <button className={styles.review} type="button" onClick={onClose}>
+              Back to chat · {pending} pending {pending === 1 ? "comment" : "comments"}
+            </button>
+          )}
+        </section>
+        <AgentFileExplorer
+          scope={scope}
+          selected={file?.path ?? null}
+          onSelect={(path) => setFile((current) => ({ path, visit: (current?.visit ?? 0) + 1 }))}
+        />
+      </div>
     </aside>
   );
 }

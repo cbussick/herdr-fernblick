@@ -16,7 +16,7 @@
   flex: 1;
 }
 
-@container conversation (width < 46rem) {
+@container conversation (width < 54rem) {
   .split[data-files-open] > .console {
     display: none;
   }
@@ -826,5 +826,26 @@
 
   .prompt-composer {
     padding-inline: var(--space-6);
+  }
+}
+
+/* In the file workbench the chat is narrower than the browser window. */
+@container conversation (54rem <= width < 82rem) {
+  .console-header {
+    grid-template-columns: 2.75rem 2.5rem minmax(0, 1fr) auto;
+    gap: var(--space-2);
+    padding-inline: var(--space-3);
+  }
+
+  .console-header > .view-actions {
+    grid-column: 4;
+    grid-row: 2;
+  }
+
+  .console-header > [data-ui="status-indicator"] {
+    grid-column: 2 / 4;
+    grid-row: 2;
+    justify-self: start;
+    margin-left: 0;
   }
 }

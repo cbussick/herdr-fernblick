@@ -323,6 +323,7 @@ export function App({
       ) : (
         <div className={appStyles["workspace"]}>
           <AgentList
+            docked={!singlePane}
             navigationKey={locationKey}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenSession={(id) => {

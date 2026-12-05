@@ -1,17 +1,8 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
-
-const phoneQuery = "(width < 48rem)";
-function isPhone() {
-  return typeof window !== "undefined" && Boolean(window.matchMedia?.(phoneQuery).matches);
-}
-function subscribe(onChange: () => void) {
-  const media = typeof window === "undefined" ? undefined : window.matchMedia?.(phoneQuery);
-  media?.addEventListener("change", onChange);
-  return () => media?.removeEventListener("change", onChange);
-}
+import { useLayoutEffect, useRef } from "react";
+import { usePhoneLayout } from "../../shared/ui/usePhoneLayout";
 
 export function useSkillPickerOverlay(open: boolean) {
-  const mobile = useSyncExternalStore(subscribe, isPhone, () => false);
+  const mobile = usePhoneLayout();
   const dialogRef = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = dialogRef.current;

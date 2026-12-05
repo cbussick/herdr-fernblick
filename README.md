@@ -244,11 +244,15 @@ the direct Pi bridge, never session-file reads or terminal command injection.
 ### Read and annotate project files
 
 In live Pi chat, open **Files** to browse the agent’s reported working directory on
-the backend machine. On desktop, expand folders in the **File explorer** above
-the preview and select another file to switch. Collapse the explorer for more
-reading room without losing your place in the tree. On phones it collapses when
-you open a file; tap **File explorer** to switch files or **Close files** to go
-back to chat. Select text, choose **Comment on selection**, and add your note. Review and send it from chat alongside any
+the backend machine. On desktop the file preview sits to the left of the **File
+explorer**. Collapse the explorer or workspace navigation to an icon rail, or drag
+either inner edge to resize it. You can also focus an edge and use the arrow keys,
+Home, or End. Each side remembers its desktop width and collapsed state. Your open
+file, expanded folders, and pending comments stay in place.
+
+On phones the explorer collapses when you open a file. Tap **File explorer** to
+switch files or **Close files** to go back to chat. Select text, choose **Comment
+on selection**, and add your note. Review and send it from chat alongside any
 conversation comments. Pi receives the filename, original line range, quoted
 passage and feedback, not the whole file. Reading and commenting never edit the
 file. Reopen a file to see later changes.

@@ -23,6 +23,50 @@
   background: var(--color-navigation);
 }
 
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.search-row > :first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.dock-toggle {
+  display: grid;
+  flex: none;
+  width: var(--control-height);
+  height: var(--control-height);
+  place-items: center;
+  color: var(--color-accent);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.dock-toggle:hover {
+  background: var(--color-surface-hover);
+}
+
+.dock-toggle:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+/* Keep navigation mounted: reopening restores the tab, filter and scroll. */
+.agent-list[data-rail] > :not(.overview-header),
+.agent-list[data-rail] .overview-header > :not(.search-row),
+.agent-list[data-rail] .search-row > :not(.dock-toggle) {
+  display: none;
+}
+
+.agent-list[data-rail] .overview-header {
+  justify-items: center;
+  padding: var(--space-2) 0;
+}
+
 .overview-header__title {
   display: flex;
   align-items: center;

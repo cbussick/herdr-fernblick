@@ -1,6 +1,6 @@
 .panel {
   display: flex;
-  flex: 0 0 clamp(21rem, 38%, 42rem);
+  flex: 0 0 60%;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
@@ -74,16 +74,38 @@
   overflow: auto;
 }
 
-/* Each opened folder owns one listing; the whole outline scrolls independently
-   of the preview so a large directory can't push the passage off screen. */
-.explorer {
+.workbench {
   display: flex;
-  flex-direction: column;
+  flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 
-.explorer[data-reading] {
-  max-height: 40%;
+.preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-terminal);
+}
+
+.empty {
+  margin: auto;
+  padding: var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.explorer {
+  position: relative;
+  min-width: 0;
+  flex: none;
+  border-inline-start: 1px solid var(--color-border-strong);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .disclosure,
@@ -105,7 +127,13 @@
   border-bottom: 1px solid var(--color-border);
 }
 
+.explorer[data-rail] .disclosure {
+  justify-content: center;
+  padding-inline: 0;
+}
+
 .branches {
+  flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -209,7 +237,31 @@
   }
 }
 
-@container conversation (width < 46rem) {
+@media (width < 48rem) {
+  .workbench {
+    flex-direction: column;
+  }
+
+  .explorer {
+    order: -1;
+    flex: 0 1 auto;
+    border: 0;
+  }
+
+  .explorer[data-reading] {
+    max-height: 40%;
+  }
+
+  .workbench:not(:has(.explorer[data-reading])) .preview {
+    flex: 0 0 auto;
+  }
+
+  .empty {
+    display: none;
+  }
+}
+
+@container conversation (width < 54rem) {
   .panel {
     flex: 1;
     border: 0;

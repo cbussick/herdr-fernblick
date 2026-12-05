@@ -1,6 +1,9 @@
 import overviewStyles from "./agentOverview.module.css";
 import a11yStyles from "../../styles/accessibility.module.css";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useSidebarDock } from "../../shared/ui/useSidebarDock";
+import { SidebarResizeHandle } from "../../shared/ui/SidebarResizeHandle";
 import type { Agent, ShellTab, Workspace } from "../../shared/api/contracts";
 import { IconButton, SearchField, SegmentedTabs, SpeedDial } from "../../shared/ui";
 import { SettingsIcon } from "../../shared/ui/Icons";
@@ -11,6 +14,7 @@ import { Snackbar } from "../../shared/ui/Snackbar";
 import { ConnectionStatus } from "../../shared/ui/ConnectionStatus";
 
 interface AgentListProps {
+  docked?: boolean;
   agents: Array<Agent>;
   connected: boolean;
   onOpenSettings: () => void;
@@ -34,6 +38,7 @@ const options = [
 ] as const;
 
 export function AgentList({
+  docked = false,
   agents,
   connected,
   onOpenSettings,
@@ -51,6 +56,12 @@ export function AgentList({
 }: AgentListProps) {
   const [view, setView] = useState<OverviewView>("workspaces");
   const [query, setQuery] = useState("");
+  const panel = useRef<HTMLElement>(null);
+  const dock = useSidebarDock("left", docked, panel);
+  const listId = useId();
+  const toggleLabel = dock.collapsed
+    ? "Expand workspace navigation"
+    : "Collapse workspace navigation";
   const header = useRef<HTMLElement>(null);
   function clearSearch() {
     setQuery("");
@@ -83,6 +94,9 @@ export function AgentList({
   ].filter((action) => workspaces.length > 0 || action.id === "workspace");
   return (
     <nav
+      ref={panel}
+      style={{ width: dock.width }}
+      data-rail={dock.collapsed || undefined}
       className={overviewStyles["agent-list"]}
       data-testid="agent-list"
       data-ui="agent-list"
@@ -129,26 +143,41 @@ export function AgentList({
             setQuery("");
           }}
         />
-        <SearchField
-          label={
-            view === "history"
-              ? "Search past sessions"
-              : view === "workspaces"
-                ? "Search workspaces"
-                : "Search agents"
-          }
-          placeholder={
-            view === "history"
-              ? "Search past sessions"
-              : view === "workspaces"
-                ? "Search workspaces"
-                : "Search agents"
-          }
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
+        <div className={overviewStyles["search-row"]}>
+          <SearchField
+            label={
+              view === "history"
+                ? "Search past sessions"
+                : view === "workspaces"
+                  ? "Search workspaces"
+                  : "Search agents"
+            }
+            placeholder={
+              view === "history"
+                ? "Search past sessions"
+                : view === "workspaces"
+                  ? "Search workspaces"
+                  : "Search agents"
+            }
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {docked && (
+            <button
+              className={overviewStyles["dock-toggle"]}
+              type="button"
+              aria-label={toggleLabel}
+              title={toggleLabel}
+              aria-controls={listId}
+              aria-expanded={!dock.collapsed}
+              onClick={dock.toggle}
+            >
+              {dock.collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+            </button>
+          )}
+        </div>
       </header>
-      <div className={overviewStyles["overview-content"]}>
+      <div className={overviewStyles["overview-content"]} id={listId}>
         {view === "history" ? (
           <PastChats
             query={query}
@@ -182,6 +211,13 @@ export function AgentList({
         )}
       </div>
       <SpeedDial actions={actions} />
+      {dock.resize && (
+        <SidebarResizeHandle
+          {...dock.resize}
+          controls={listId}
+          label="Resize workspace navigation"
+        />
+      )}
       {removalNotice > 0 && (
         <Snackbar key={removalNotice} message="Session removed" onDismiss={dismissNotice} />
       )}

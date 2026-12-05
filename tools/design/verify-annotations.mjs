@@ -56,6 +56,37 @@ const messages = [
     text: "# Heading one\n\n## Heading two\n\n### Heading three\n\n#### Heading four\n\n##### Heading five\n\n###### Heading six\n\nPlain text and *Italic sample*.\n\n**Bold with *nested italic*.**\n\n| Format | Example |\n| --- | --- |\n| Emphasis | *Table italic* |",
   },
 ];
+// Exercise both mirrored desktop docks against the real DOM geometry.
+async function verifyDock(page, panel, name, direction) {
+  const grip = panel.getByRole("separator", { name: `Resize ${name}` });
+  const button = panel.getByRole("button", { name: new RegExp(`^(Collapse|Expand) ${name}$`) });
+  await grip.waitFor();
+  const width = async () => Math.round((await panel.boundingBox()).width);
+  const initial = await width();
+  const box = await grip.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + direction * 24, y, { steps: 6 });
+  await grip.and(page.locator(`[aria-valuenow="${initial + 24}"]`)).waitFor();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.equal(await width(), initial, "Escape cancels the drag");
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + direction * 32, y, { steps: 3 });
+  await page.mouse.up();
+  assert.equal(await width(), initial + 32, "release commits the new width");
+  await grip.press(direction === 1 ? "ArrowLeft" : "ArrowRight");
+  assert.equal(await width(), initial + 16);
+  await button.click();
+  assert.equal(await width(), 52);
+  assert.equal(await grip.count(), 0);
+  await button.click();
+  assert.equal(await width(), initial + 16, "expansion restores the user's width");
+}
+
 const snapshot = {
   type: "snapshot",
   version: 2,
@@ -109,7 +140,12 @@ for (const engine of [chromium, webkit]) {
     if (only && only !== `${engine.name()}:${viewport.width}`) {
       continue;
     }
-    const page = await browser.newPage({ viewport, reducedMotion: "reduce", hasTouch: touch });
+    const page = await browser.newPage({
+      viewport,
+      reducedMotion: "reduce",
+      hasTouch: touch,
+      serviceWorkers: "block",
+    });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     const sends = [];
@@ -336,7 +372,7 @@ for (const engine of [chromium, webkit]) {
         await activate(page.getByRole("button", { name: "Files", exact: true }));
         const reader = page.getByRole("complementary", { name: "Agent files" });
         const explorer = reader.getByRole("navigation", { name: "File explorer" });
-        const toggle = explorer.getByRole("button", { name: "File explorer" });
+        const toggle = explorer.getByRole("button", { name: /^(Collapse|Expand) file explorer$/ });
         const src = explorer.getByRole("button", { name: "src", exact: true });
         const layout = explorer.getByRole("button", { name: "layout.ts" });
         const theme = explorer.getByRole("button", { name: "theme.ts" });
@@ -373,6 +409,16 @@ for (const engine of [chromium, webkit]) {
           assert.equal(await src.getAttribute("aria-expanded"), "true");
           assert.equal(await layout.isVisible(), true);
         }
+        if (viewport.width >= 1194) {
+          const left = page.getByRole("navigation", { name: "Herdr Web overview" });
+          await verifyDock(page, left, "workspace navigation", 1);
+          await verifyDock(page, explorer, "file explorer", -1);
+          const previewBox = await contents.boundingBox();
+          const treeBox = await explorer.boundingBox();
+          assert.ok(previewBox.x + previewBox.width <= treeBox.x + 1);
+          assert.equal(await layout.getAttribute("aria-current"), "true");
+          assert.match(await contents.inputValue(), /const columns/);
+        }
         assert.ok(!fileReads.includes("docs"), "unopened sibling folder stays unloaded");
         await contents.focus();
         await contents.evaluate((node) => {
@@ -395,6 +441,18 @@ for (const engine of [chromium, webkit]) {
         }
         await reader.getByText("Line 2", { exact: true }).waitFor();
         await page.screenshot({ path: `${out}/files-${engine.name()}-${viewport.width}.png` });
+        if (viewport.width >= 1194) {
+          const leftToggle = page.getByRole("button", {
+            name: /^(Collapse|Expand) workspace navigation$/,
+          });
+          await activate(leftToggle);
+          await activate(toggle);
+          await page.screenshot({
+            path: `${out}/files-rails-${engine.name()}-${viewport.width}.png`,
+          });
+          await activate(toggle);
+          await activate(leftToggle);
+        }
         await activate(reader.getByRole("button", { name: "Comment on selection" }));
         await comment.fill(
           "Use one column below 768px so the conversation stays readable on phones.",
@@ -421,6 +479,20 @@ for (const engine of [chromium, webkit]) {
           sends[0].text,
           /src\/layout\.ts, line 2\)\n\n> const columns = 2;\n\nUse one column below 768px/,
         );
+        if (viewport.width >= 1194) {
+          // Restore both independent rails after a fresh page load.
+          const left = page.getByRole("navigation", { name: "Herdr Web overview" });
+          await page.getByRole("button", { name: "Files", exact: true }).click();
+          await toggle.click();
+          await left.getByRole("button", { name: "Collapse workspace navigation" }).click();
+          await page.goto(base);
+          const expandLeft = left.getByRole("button", { name: "Expand workspace navigation" });
+          await expandLeft.click();
+          await page.getByRole("tab", { name: "Agents", exact: true }).click();
+          await page.getByTestId("pane-row").first().click();
+          await page.getByRole("button", { name: "Files", exact: true }).click();
+          await explorer.getByRole("button", { name: "Expand file explorer" }).waitFor();
+        }
         assert.deepEqual(errors, []);
         report(`${engine.name()} ${viewport.width}: file annotation flow passed`);
         continue;

@@ -1,0 +1,43 @@
+.handle {
+  position: absolute;
+  z-index: 3;
+  inset-block: 0;
+  width: 0.5rem;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.handle[data-side="left"] {
+  right: 0;
+}
+
+.handle[data-side="right"] {
+  left: 0;
+}
+
+.handle::after {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  content: "";
+}
+
+.handle[data-side="left"]::after {
+  right: 0;
+}
+
+.handle[data-side="right"]::after {
+  left: 0;
+}
+
+.handle:hover::after,
+.handle:focus-visible::after,
+.handle:active::after {
+  background: var(--color-focus);
+}
+
+.handle:focus-visible {
+  outline: 1px solid var(--color-focus);
+  outline-offset: -1px;
+}
