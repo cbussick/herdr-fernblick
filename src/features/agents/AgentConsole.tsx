@@ -45,7 +45,7 @@ import { useConversationCompaction } from "./useConversationCompaction";
 import { Whiteboard } from "../whiteboard/Whiteboard";
 import { consumeWhiteboardLink, readWhiteboardLink } from "../whiteboard/boardLink";
 import { boardApi } from "../whiteboard/boardApi";
-import type { BoardPromptContext } from "../whiteboard/ConversationDock";
+import type { BoardChat, BoardSelection } from "../whiteboard/Whiteboard";
 import { BackIcon, CloseIcon } from "../../shared/ui/Icons";
 import { IconButton, StatusIndicator, TabKindIcon } from "../../shared/ui";
 import { StateIcon, StateNotice } from "../../shared/ui/StateFeedback";
@@ -69,7 +69,7 @@ type OutgoingDraft = {
   text: string;
   attachments: Array<DraftAttachment>;
   target: Target;
-  board?: BoardPromptContext;
+  board?: BoardSelection;
   annotationIds?: Array<string>;
 };
 // An upload failure happens before any prompt request, so an explicit retry is safe.
@@ -141,6 +141,16 @@ function PiAgentConsole({
     null,
   );
   const [boardTarget, setBoardTarget] = useState<Target | null>(null);
+  const chatRoot = useRef<HTMLElement>(null);
+  const restoreBoardFocus = useRef(false);
+  useEffect(() => {
+    if (!boardTarget && restoreBoardFocus.current) {
+      restoreBoardFocus.current = false;
+      chatRoot.current
+        ?.querySelector<HTMLButtonElement>('[data-ui="open-whiteboard"]')
+        ?.focus({ preventScroll: true });
+    }
+  }, [boardTarget]);
   const [retiredBoardSession, setRetiredBoardSession] = useState<{ sessionId: string } | null>(
     null,
   );
@@ -262,21 +272,20 @@ function PiAgentConsole({
   const [sendProgress, setSendProgress] = useState<SendProgress | null>(null);
   const [sendErrorDismissed, setSendErrorDismissed] = useState(false);
   const [followRequest, setFollowRequest] = useState(0);
-  const liveContext = useRef({
-    snapshot,
-    lastSnapshot: snapshot,
-    boardTarget,
-    prompt,
-    error: live.error,
-  });
+  const [lastSnapshot, setLastSnapshot] = useState(snapshot);
+  if (snapshot && snapshot !== lastSnapshot) {
+    setLastSnapshot(snapshot);
+  }
+  // An unavailable frame doesn't change the board's owner. Only reuse the last
+  // frame for display, never to authorize a command.
+  const transcript =
+    snapshot ??
+    (boardTarget && lastSnapshot && matchesTarget(lastSnapshot, boardTarget)
+      ? lastSnapshot
+      : undefined);
+  const liveContext = useRef({ snapshot, lastSnapshot, boardTarget, error: live.error });
   useLayoutEffect(() => {
-    liveContext.current = {
-      snapshot,
-      lastSnapshot: snapshot ?? liveContext.current.lastSnapshot,
-      boardTarget,
-      prompt,
-      error: live.error,
-    };
+    liveContext.current = { snapshot, lastSnapshot, boardTarget, error: live.error };
   });
   const branch = useMutation({
     mutationFn: (point: { identity: Target; message: ChatMessage }) =>
@@ -318,19 +327,6 @@ function PiAgentConsole({
   }
   const send = useMutation({
     mutationFn: async (draft: OutgoingDraft & { owner: ChatDraft }) => {
-      if (draft.board) {
-        const request: Parameters<typeof boardApi.prompt>[1] = {
-          target: draft.target,
-          boardId: draft.board.boardId,
-          revision: draft.board.revision,
-          text: draft.text,
-          requestId: submissionId(),
-        };
-        if (draft.board.uploadId) {
-          request.uploadId = draft.board.uploadId;
-        }
-        return boardApi.prompt(agent.pane_id, request);
-      }
       const ids: Array<string> = [];
       for (const [index, attachment] of draft.attachments.entries()) {
         if (attachment.id) {
@@ -356,6 +352,26 @@ function PiAgentConsole({
         }
       }
       setSendProgress({ kind: "sending" });
+      if (draft.board) {
+        const current = liveContext.current;
+        if (
+          !current.boardTarget ||
+          !current.snapshot ||
+          !matchesTarget(current.snapshot, draft.target) ||
+          current.error ||
+          current.snapshot.busy ||
+          current.snapshot.sendPending
+        ) {
+          throw new Error("The agent or board is no longer available. Your message wasn’t sent.");
+        }
+        return boardApi.prompt(agent.pane_id, {
+          target: draft.target,
+          ...draft.board,
+          text: draft.text,
+          attachments: ids,
+          requestId: submissionId(),
+        });
+      }
       return chatCommand(agent.pane_id, draft.target, "prompt", draft.text, ids, submissionId());
     },
     onSuccess: (_ack, draft) => {
@@ -388,12 +404,7 @@ function PiAgentConsole({
   const composerSending = sending || send.isPending;
   const annotations = useChatAnnotations(
     snapshot,
-    view === "chat" &&
-      !treeTarget &&
-      !branchPoint &&
-      !boardTarget &&
-      !chatImageOpen &&
-      attachmentPreviewIndex < 0,
+    view === "chat" && !treeTarget && !branchPoint && !chatImageOpen && attachmentPreviewIndex < 0,
     outputRef,
     composerSending,
   );
@@ -448,16 +459,19 @@ function PiAgentConsole({
     Boolean(prompt.trim() || attachments.length);
   const canSendAnnotations =
     canForward && annotations.entries.length > 0 && !annotations.stale && !annotations.editor;
-  function sendAnnotations() {
+  function sendAnnotations(board?: BoardChat) {
     if (!canSendAnnotations || !annotations.owner || compact.locked()) {
       return;
     }
-    sendDraft({
-      text: annotationPrompt(annotations.entries),
-      attachments: [],
-      target: annotations.owner,
-      annotationIds: annotations.entries.map((entry) => entry.id),
-    });
+    sendDraft(
+      {
+        text: annotationPrompt(annotations.entries),
+        attachments: [],
+        target: annotations.owner,
+        annotationIds: annotations.entries.map((entry) => entry.id),
+      },
+      board,
+    );
   }
   function restorePrompt(text: string, ids: Array<string>) {
     editor.setText(text);
@@ -492,7 +506,29 @@ function PiAgentConsole({
     }
     editor.setText(text);
   }
-  function sendDraft(draft: OutgoingDraft) {
+  function sendDraft(draft: OutgoingDraft, board?: BoardChat) {
+    if (board) {
+      board.withSavedBoard((selection) => {
+        // The asynchronous canvas save cannot authorize a different conversation.
+        const current = liveContext.current;
+        if (
+          current.boardTarget !== boardTarget ||
+          !current.snapshot ||
+          !matchesTarget(current.snapshot, draft.target) ||
+          current.error ||
+          current.snapshot.busy ||
+          current.snapshot.sendPending ||
+          !current.snapshot.capabilities?.boards
+        ) {
+          return;
+        }
+        forwardDraft({ ...draft, board: selection });
+      });
+    } else {
+      forwardDraft(draft);
+    }
+  }
+  function forwardDraft(draft: OutgoingDraft) {
     // React's pending state may not have rendered before a second tap/shortcut.
     if (compact.locked() || !editor.beginSend()) {
       return;
@@ -502,34 +538,14 @@ function PiAgentConsole({
     setSendProgress({ kind: "sending" });
     send.mutate({ ...draft, owner: editor });
   }
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>, board?: BoardChat) {
     event.preventDefault();
     if (canSend && snapshot) {
-      sendDraft({ text: prompt, attachments: [...attachments], target: targetOf(snapshot) });
+      sendDraft({ text: prompt, attachments: [...attachments], target: targetOf(snapshot) }, board);
     }
-  }
-  function submitBoardPrompt(expected: Target, board: BoardPromptContext) {
-    const current = liveContext.current;
-    if (
-      current.boardTarget !== expected ||
-      !current.snapshot ||
-      current.snapshot.version !== 2 ||
-      current.error ||
-      current.snapshot.busy ||
-      current.snapshot.sendPending ||
-      !current.snapshot.capabilities?.boards ||
-      !matchesTarget(current.snapshot, expected) ||
-      !board.text.trim()
-    ) {
-      return;
-    }
-    // Board sends flush manual drawing first; tools read visual context on demand.
-    // Queued ordinary-chat attachments stay with their composer.
-    sendDraft({ text: board.text, attachments: [], target: expected, board });
   }
   const filesKey =
     view === "chat" &&
-    !boardTarget &&
     snapshot?.version === 2 &&
     !live.error &&
     snapshot.status.cwd.startsWith("/") &&
@@ -554,74 +570,89 @@ function PiAgentConsole({
       </main>
     );
   }
-  const conversation = (
-    <main className={consoleStyles["console"]} data-testid="console" id="main-content">
-      <header className={consoleStyles["console-header"]} data-testid="console-header">
-        <IconButton label="Back to overview" onClick={onBack}>
-          <BackIcon />
-        </IconButton>
-        <TabKindIcon kind="agent" />
-        <div className={consoleStyles["console-header__copy"]}>
-          <p>
-            {agent.workspace_label ?? agent.workspace_id} · {getAgentLabel(agent)}
-          </p>
-          <div className={consoleStyles["console-header__title"]}>
-            <h2>{getAgentTabLabel(agent)}</h2>
+  const editTab = (
+    <CloseTabButton
+      agentRunning
+      agentName={agent.name}
+      agentTarget={target}
+      label={getAgentTabLabel(agent)}
+      tabId={agent.tab_id}
+      onClosed={onBack}
+      agentStatus={agent.agent_status}
+      showThinking={showThinking}
+      onShowThinkingChange={(show) => {
+        setShowThinking(show);
+        try {
+          window.localStorage.setItem(showThinkingStorageKey, String(show));
+        } catch {
+          /* Optional preference. */
+        }
+      }}
+    />
+  );
+  const filesAction = filesKey && (
+    <button
+      type="button"
+      ref={filesButton}
+      className={consoleStyles["agent-view-toggle"]}
+      aria-expanded={filesOpen}
+      aria-controls={filesOpen ? "agent-files" : undefined}
+      onClick={() => setFilesOwner(filesOpen ? null : filesKey)}
+    >
+      Files
+    </button>
+  );
+  function openTerminal() {
+    setBoardTarget(null);
+    setView("terminal");
+  }
+  const renderChat = (board?: BoardChat) => (
+    <main
+      ref={chatRoot}
+      className={consoleStyles["console"]}
+      data-testid="console"
+      id="main-content"
+    >
+      {!board && (
+        <header className={consoleStyles["console-header"]} data-testid="console-header">
+          <IconButton label="Back to overview" onClick={onBack}>
+            <BackIcon />
+          </IconButton>
+          <TabKindIcon kind="agent" />
+          <div className={consoleStyles["console-header__copy"]}>
+            <p>
+              {agent.workspace_label ?? agent.workspace_id} · {getAgentLabel(agent)}
+            </p>
+            <div className={consoleStyles["console-header__title"]}>
+              <h2>{getAgentTabLabel(agent)}</h2>
+            </div>
           </div>
-        </div>
-        <CloseTabButton
-          agentRunning
-          agentName={agent.name}
-          agentTarget={target}
-          label={getAgentTabLabel(agent)}
-          tabId={agent.tab_id}
-          onClosed={onBack}
-          agentStatus={agent.agent_status}
-          showThinking={showThinking}
-          onShowThinkingChange={(show) => {
-            setShowThinking(show);
-            try {
-              window.localStorage.setItem(showThinkingStorageKey, String(show));
-            } catch {
-              /* Optional preference. */
-            }
-          }}
-        />
-        <div className={consoleStyles["view-actions"]}>
-          {filesKey && (
+          {editTab}
+          <div className={consoleStyles["view-actions"]}>
+            {filesAction}
             <button
               type="button"
-              ref={filesButton}
               className={consoleStyles["agent-view-toggle"]}
-              aria-expanded={filesOpen}
-              aria-controls={filesOpen ? "agent-files" : undefined}
-              onClick={() => setFilesOwner(filesOpen ? null : filesKey)}
+              aria-label={`Switch to ${view === "chat" ? "Terminal" : "Chat"} view`}
+              onClick={() => setView(view === "chat" ? "terminal" : "chat")}
             >
-              Files
+              {view === "chat" ? "Terminal" : "Chat"}
             </button>
-          )}
-          <button
-            type="button"
-            className={consoleStyles["agent-view-toggle"]}
-            aria-label={`Switch to ${view === "chat" ? "Terminal" : "Chat"} view`}
-            onClick={() => setView(view === "chat" ? "terminal" : "chat")}
-          >
-            {view === "chat" ? "Terminal" : "Chat"}
-          </button>
-        </div>
-        <StatusIndicator
-          status={initializing ? "unknown" : agent.agent_status}
-          label={
-            initializing
-              ? live.reconnecting
-                ? "Reconnecting"
-                : starting
-                  ? "Starting"
-                  : "Connecting"
-              : getStatusLabel(agent.agent_status)
-          }
-        />
-      </header>
+          </div>
+          <StatusIndicator
+            status={initializing ? "unknown" : agent.agent_status}
+            label={
+              initializing
+                ? live.reconnecting
+                  ? "Reconnecting"
+                  : starting
+                    ? "Starting"
+                    : "Connecting"
+                : getStatusLabel(agent.agent_status)
+            }
+          />
+        </header>
+      )}
       {agent.agent_status === "blocked" ? (
         <div className={consoleStyles["attention-banner"]} role="status">
           <strong>Needs your input</strong>
@@ -646,7 +677,7 @@ function PiAgentConsole({
             read={(source, signal) => getAgentOutput(agent.pane_id, source, signal)}
             canLoadHistory={agent.agent_status === "idle" || agent.agent_status === "done"}
           />
-        ) : live.error && !snapshot ? (
+        ) : live.error && !transcript ? (
           <div
             className={
               consoleStyles["terminal-state"] + " " + consoleStyles["terminal-state--error"]
@@ -657,7 +688,7 @@ function PiAgentConsole({
             <StateIcon kind="unavailable" />
             <p>{live.error}</p>
           </div>
-        ) : !snapshot ? (
+        ) : !transcript ? (
           <div
             className={
               consoleStyles["terminal-state"] + " " + consoleStyles["transcript-initializing"]
@@ -676,10 +707,10 @@ function PiAgentConsole({
           </div>
         ) : (
           <ChatTranscript
-            key={JSON.stringify(targetOf(snapshot))}
-            messages={snapshot.messages}
-            cwd={snapshot.status.cwd}
-            truncated={snapshot.truncated}
+            key={JSON.stringify(targetOf(transcript))}
+            messages={transcript.messages}
+            cwd={transcript.status.cwd}
+            truncated={transcript.truncated}
             showThinking={showThinking}
             transcriptRef={outputRef}
             annotations={annotations.stale ? [] : annotations.entries}
@@ -697,18 +728,23 @@ function PiAgentConsole({
             }
             onImageOpenChange={setChatImageOpen}
             onBranch={
-              snapshot.version === 2
+              snapshot?.version === 2
                 ? (message) => {
                     branch.reset();
                     setBranchPoint({ identity: targetOf(snapshot), message });
                   }
                 : undefined
             }
-            branchDisabled={!canForward || Boolean(annotations.editor) || stop.isPending}
+            branchDisabled={
+              !canForward ||
+              Boolean(board?.preparing) ||
+              Boolean(annotations.editor) ||
+              stop.isPending
+            }
             before={
               <>
                 {live.error ? <StateNotice kind="unavailable">{live.error}</StateNotice> : null}
-                {snapshot.version !== 2 ? (
+                {snapshot && snapshot.version !== 2 ? (
                   <StateNotice kind="info">
                     Run /reload in Pi to update the chat connection.
                   </StateNotice>
@@ -717,7 +753,7 @@ function PiAgentConsole({
             }
             after={
               <>
-                {snapshot.busy || sendNotice ? (
+                {snapshot?.busy || sendNotice ? (
                   <div
                     className={consoleStyles["chat-working"]}
                     data-testid="chat-activity"
@@ -725,16 +761,16 @@ function PiAgentConsole({
                     aria-atomic="true"
                   >
                     <StatusIndicator
-                      status={snapshot.busy ? "working" : "unknown"}
+                      status={snapshot?.busy ? "working" : "unknown"}
                       label={
-                        snapshot.busy
+                        snapshot?.busy
                           ? snapshot.compacting
                             ? "Compacting…"
                             : "Working"
                           : sendNotice
                       }
                     />
-                    {snapshot.busy ? (
+                    {snapshot?.busy ? (
                       <>
                         <button
                           type="button"
@@ -756,10 +792,10 @@ function PiAgentConsole({
       {view === "chat" ? (
         <AnnotationTray
           annotations={annotations}
-          canSend={canSendAnnotations}
+          canSend={canSendAnnotations && !board?.disabled}
           canAdd={!live.error && annotations.canAddGeneral}
           sending={composerSending && Boolean(send.variables?.annotationIds)}
-          locked={composerSending}
+          locked={composerSending || Boolean(board?.preparing)}
           blockedReason={
             live.error
               ? "Reconnect to Pi before sending comments."
@@ -772,7 +808,7 @@ function PiAgentConsole({
                     : ""
           }
           sendError={send.isError && send.variables?.annotationIds ? send.error.message : undefined}
-          onSend={sendAnnotations}
+          onSend={() => sendAnnotations(board)}
         />
       ) : null}
       {view === "terminal" ? (
@@ -795,7 +831,10 @@ function PiAgentConsole({
         </div>
       ) : (
         <div className={consoleStyles["composer-dock"]}>
-          <form className={consoleStyles["prompt-composer"]} onSubmit={submit}>
+          <form
+            className={consoleStyles["prompt-composer"]}
+            onSubmit={(event) => submit(event, board)}
+          >
             <div
               className={consoleStyles["prompt-composer__surface"]}
               data-ui="prompt-composer-surface"
@@ -857,14 +896,13 @@ function PiAgentConsole({
                 onOpenTree={() => snapshot && setTreeTarget(targetOf(snapshot))}
                 target={snapshot ? targetOf(snapshot) : undefined}
                 connected={Boolean(snapshot && !live.error)}
-                locked={composerSending}
+                locked={composerSending || Boolean(board?.preparing)}
                 supported={!snapshot || Boolean(snapshot.capabilities?.compact)}
                 enabled={
                   canForward &&
                   Boolean(snapshot?.capabilities?.compact) &&
                   !stop.isPending &&
                   !treeTarget &&
-                  !boardTarget &&
                   !annotations.editor
                 }
                 pending={compact.pending}
@@ -875,7 +913,6 @@ function PiAgentConsole({
                     !editor.snapshot().sending &&
                     !stop.isPending &&
                     !treeTarget &&
-                    !boardTarget &&
                     !annotations.editor
                   ) {
                     void compact.start(expected);
@@ -892,8 +929,8 @@ function PiAgentConsole({
                     inputRef={composer?.inputRef}
                     onChange={changePrompt}
                     label={getAgentTabLabel(agent)}
-                    sending={composerSending}
-                    canSend={canSend}
+                    sending={composerSending || Boolean(board?.preparing)}
+                    canSend={canSend && !board?.disabled}
                     canAttach={attachments.length < MAX_IMAGES}
                     onAttachImages={selectImages}
                     canOpenBoard={Boolean(
@@ -902,16 +939,20 @@ function PiAgentConsole({
                       !annotations.editor &&
                       !compact.pending,
                     )}
-                    onOpenBoard={() => {
-                      if (!snapshot) {
-                        return;
-                      }
-                      if (onViewChange) {
-                        onViewChange("whiteboard", snapshot.identity.sessionId);
-                      } else {
-                        setBoardTarget(targetOf(snapshot));
-                      }
-                    }}
+                    onOpenBoard={
+                      board
+                        ? undefined
+                        : () => {
+                            if (!snapshot) {
+                              return;
+                            }
+                            if (onViewChange) {
+                              onViewChange("whiteboard", snapshot.identity.sessionId);
+                            } else {
+                              setBoardTarget(targetOf(snapshot));
+                            }
+                          }
+                    }
                     conversationAction={action}
                   />
                 )}
@@ -928,10 +969,7 @@ function PiAgentConsole({
               </StateNotice>
             ) : null}
           </form>
-          {send.isError &&
-          !sendErrorDismissed &&
-          !send.variables?.annotationIds &&
-          !send.variables?.board ? (
+          {send.isError && !sendErrorDismissed && !send.variables?.annotationIds ? (
             <Snackbar
               message={
                 send.error instanceof ImageUploadError
@@ -941,7 +979,9 @@ function PiAgentConsole({
               description={
                 send.error instanceof ImageUploadError
                   ? "Your draft and images are still here."
-                  : "Your draft is still here. Check the terminal before sending again."
+                  : send.variables?.board
+                    ? `${send.error.message} Your draft is still here.`
+                    : "Your draft is still here. Check the terminal before sending again."
               }
               role="alert"
               duration={null}
@@ -953,6 +993,7 @@ function PiAgentConsole({
                       label: "Try again",
                       disabled:
                         !canSend ||
+                        board?.disabled ||
                         !snapshot ||
                         !send.variables ||
                         !matchesTarget(snapshot, send.variables.target),
@@ -963,11 +1004,14 @@ function PiAgentConsole({
                           send.variables &&
                           matchesTarget(snapshot, send.variables.target)
                         ) {
-                          sendDraft({
-                            text: prompt,
-                            attachments: [...attachments],
-                            target: targetOf(snapshot),
-                          });
+                          sendDraft(
+                            {
+                              text: prompt,
+                              attachments: [...attachments],
+                              target: targetOf(snapshot),
+                            },
+                            board,
+                          );
                         }
                       },
                     }
@@ -975,7 +1019,11 @@ function PiAgentConsole({
                       label: "Open terminal",
                       onClick: () => {
                         setSendErrorDismissed(true);
-                        setView("terminal");
+                        if (board) {
+                          board.leave(openTerminal);
+                        } else {
+                          openTerminal();
+                        }
                       },
                     }
               }
@@ -987,12 +1035,20 @@ function PiAgentConsole({
         <PiSessionStatus status={snapshot.status} />
       ) : null}
       {annotations.selection ? (
-        <AnnotationSelectionAction annotations={annotations} selection={annotations.selection} />
+        <AnnotationSelectionAction
+          container={board?.overlayContainer}
+          annotations={annotations}
+          selection={annotations.selection}
+        />
       ) : null}
       {view === "chat" && annotations.editor ? (
-        <AnnotationPopover annotations={annotations} editor={annotations.editor} />
+        <AnnotationPopover
+          container={board?.overlayContainer}
+          annotations={annotations}
+          editor={annotations.editor}
+        />
       ) : null}
-      {view === "chat" && !treeTarget && !boardTarget && attachmentPreviewIndex >= 0 ? (
+      {view === "chat" && !treeTarget && attachmentPreviewIndex >= 0 ? (
         <ImageLightbox
           images={attachments.map((image) => ({
             url: image.previewUrl,
@@ -1045,56 +1101,15 @@ function PiAgentConsole({
       {boardLinkError ? (
         <Snackbar message={boardLinkError} onDismiss={() => setBoardLinkError("")} />
       ) : null}
-      {boardTarget ? (
-        <Whiteboard
-          key={boardTarget.sessionId}
-          pane={agent.pane_id}
-          agentName={getAgentLabel(agent)}
-          agentContext={[
-            agent.workspace_label ?? agent.workspace_id,
-            getAgentTabLabel(agent) !== getAgentLabel(agent) ? getAgentTabLabel(agent) : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          target={boardTarget}
-          agentState={
-            !snapshot || live.error
-              ? "disconnected"
-              : snapshot.version !== 2
-                ? "unsupported"
-                : snapshot.sendPending || composerSending || compact.pending
-                  ? "waiting"
-                  : snapshot.busy
-                    ? "working"
-                    : "ready"
-          }
-          structured={Boolean(snapshot?.capabilities?.boards)}
-          conversation={{
-            snapshot,
-            showThinking,
-            draft: prompt,
-            sending: composerSending,
-            followRequest,
-            error: send.isError
-              ? `${send.error.message} Draft retained; check the conversation before retrying.`
-              : undefined,
-            onDraftChange: changePrompt,
-            onSend: (board) => submitBoardPrompt(boardTarget, board),
-          }}
-          onClose={() => {
-            if (onViewChange) {
-              onViewChange("chat", boardTarget.sessionId);
-            } else {
-              setBoardTarget(null);
-            }
-          }}
-        />
-      ) : null}
     </main>
   );
-  return (
-    <div className={consoleStyles.split} data-files-open={filesOpen || undefined}>
-      {conversation}
+  const renderWorkbench = (board?: BoardChat) => (
+    <div
+      className={consoleStyles.split}
+      data-embedded={board ? true : undefined}
+      data-files-open={filesOpen || undefined}
+    >
+      {renderChat(board)}
       {filesOpen && snapshot && (
         <AgentFiles
           key={filesKey}
@@ -1111,5 +1126,48 @@ function PiAgentConsole({
         />
       )}
     </div>
+  );
+  return boardTarget ? (
+    <Whiteboard
+      key={boardTarget.sessionId}
+      pane={agent.pane_id}
+      agentName={getAgentLabel(agent)}
+      agentContext={[
+        agent.workspace_label ?? agent.workspace_id,
+        getAgentTabLabel(agent) !== getAgentLabel(agent) ? getAgentTabLabel(agent) : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      target={boardTarget}
+      agentState={
+        !snapshot || live.error
+          ? "disconnected"
+          : snapshot.version !== 2
+            ? "unsupported"
+            : snapshot.sendPending || composerSending || compact.pending
+              ? "waiting"
+              : snapshot.busy
+                ? "working"
+                : "ready"
+      }
+      structured={Boolean(snapshot?.capabilities?.boards)}
+      chatActions={
+        <>
+          {filesAction}
+          {editTab}
+        </>
+      }
+      renderConversation={renderWorkbench}
+      onClose={() => {
+        restoreBoardFocus.current = true;
+        if (onViewChange) {
+          onViewChange("chat", boardTarget.sessionId);
+        } else {
+          setBoardTarget(null);
+        }
+      }}
+    />
+  ) : (
+    renderWorkbench()
   );
 }

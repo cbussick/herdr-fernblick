@@ -74,9 +74,7 @@ unavailable; no automatic retry or send occurs.
 ## Conversation whiteboards
 
 The extension registers `board_list`, `board_create`, `board_rename`, `board_delete`, `board_read`, `board_components`, `board_apply` and the `/whiteboard` command. Browser board prompts pin their board at Send. When naming another board, list the conversation’s tabs and pass the matching ID to read/apply or to `board_rename({ boardId, title })`; never guess among ambiguous names. On explicit user request, `board_delete({ boardId })` permanently deletes that board and its saved snapshots. Deleting the final tab leaves a blank Overview with a fresh ID. Check `board_list` rather than retrying an uncertain deletion.
-For a supported connected conversation, tool access follows each request whether
-input comes from Herdr's terminal or Fernblick. Browser layout does not grant or
-revoke access. The backend derives the board from the validated Pi conversation;
+For a supported connected conversation, the agent has board access throughout a run and while idle, whether input comes from Herdr's terminal or Fernblick. Closing the whiteboard does not change access. A panel send pins its selected board, not the user's future tab selection. The backend derives the board from the validated Pi conversation;
 new conversations/forks never inherit another conversation's board authority.
 Boards are created lazily. Reads fetch current structured elements and, on demand,
 a backend-rendered PNG; ordinary prompts do not automatically attach screenshots.

@@ -2092,11 +2092,11 @@ async function activateBoard(
   expect(results[0]).not.toHaveProperty("message");
   if (attachments.length) {
     expect(results[0]).toMatchObject({
-      systemPrompt: expect.stringContaining("The attached image shows the board"),
+      systemPrompt: expect.stringContaining("Images attached to this message"),
     });
   } else {
     expect(results[0]).toMatchObject({
-      systemPrompt: expect.not.stringContaining("The attached image shows the board"),
+      systemPrompt: expect.not.stringContaining("Images attached to this message"),
     });
   }
   return board;

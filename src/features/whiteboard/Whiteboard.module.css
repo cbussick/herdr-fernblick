@@ -159,7 +159,7 @@
   /* Reserve compact-sheet space; larger snaps overlay rather than repeatedly
      resizing/reframing the drawing during a touch gesture. */
   .workspace > .canvas {
-    margin-bottom: clamp(11rem, 25cqh, 100cqh);
+    margin-bottom: clamp(17rem, 25cqh, 100cqh);
   }
 
   .workspace:has(> [data-ui="conversation-dock"][data-expanded="true"]) > .canvas {

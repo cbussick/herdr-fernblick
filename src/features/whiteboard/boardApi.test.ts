@@ -114,9 +114,10 @@ it.each([true, false])(
       prompt.uploadId = input.uploadId;
     }
     await boardApi.prompt("pane", prompt);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(prompt);
     expect(fetch).toHaveBeenCalledWith(
       "/api/agents/pane/board/prompt",
-      expect.objectContaining({ body: JSON.stringify(prompt) }),
+      expect.objectContaining({ method: "POST" }),
     );
   },
 );

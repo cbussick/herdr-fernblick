@@ -150,7 +150,7 @@ try {
         const board = page.getByTestId("whiteboard");
         await board.waitFor();
         await board.getByTestId("flow-board-editor").waitFor();
-        const input = board.getByRole("textbox", { name: "Message the agent" });
+        const input = board.getByRole("textbox", { name: /^Message / });
         await input.fill("Keep my whiteboard draft");
         // Keyboard-sized viewport without requiring a physical software keyboard.
         await page.setViewportSize({ width: 390, height: 500 });
