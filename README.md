@@ -245,18 +245,17 @@ the direct Pi bridge, never session-file reads or terminal command injection.
 
 In live Pi chat, open **Files** to browse the agent’s reported working directory on
 the backend machine. On desktop the file preview sits to the left of the **File
-explorer**. Use the button beside the explorer heading to fold just the tree, or use **Einklappen**
-in the workspace navigation to fold the left sidebar. Drag either inner edge to resize it. You can also focus an edge and use the arrow keys,
-Home, or End. Each side remembers its desktop width and collapsed state. Your open
-file, expanded folders, and pending comments stay in place.
+explorer**. The tree stays visible while Files is open. Drag its edge to resize
+it, or focus the edge and use the arrow keys, Home, or End. The explorer remembers
+its desktop width. Your open file, expanded folders, and pending comments stay in place.
 
 When chat and Files are side by side, **Einklappen** above **Files** folds the
 whole right sidebar: both the file preview and the tree. Choose **Ausklappen**
 to restore it at the same width, with the same file open. The grip on the
 chat–Files divider still resizes the pane by dragging or using the arrow keys.
 
-On phones the explorer collapses when you open a file. Tap **File explorer** to
-switch files or **Close files** to go back to chat. Select text, choose **Comment
+On phones, selecting a file opens its preview. Tap **← Files** beside the path
+to return to the tree, or **Close files** to go back to chat. Select text, choose **Comment
 on selection**, and add your note. Review and send it from chat alongside any
 conversation comments. Pi receives the filename, original line range, quoted
 passage and feedback, not the whole file. Reading and commenting never edit the

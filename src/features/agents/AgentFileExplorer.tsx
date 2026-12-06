@@ -1,16 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  FileText,
-  Folder,
-  FolderOpen,
-  FolderTree,
-  PanelRightClose,
-  PanelTopClose,
-} from "lucide-react";
-import { usePhoneLayout } from "../../shared/ui/usePhoneLayout";
-import { useSidebarDock } from "../../shared/ui/useSidebarDock";
+import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen } from "lucide-react";
+import { useExplorerDock } from "../../shared/ui/useSidebarDock";
 import { SidebarResizeHandle } from "../../shared/ui/SidebarResizeHandle";
 import { AgentPath } from "./AgentPath";
 import type { FileScope } from "./AgentPath";
@@ -104,20 +94,23 @@ function Directory({
   );
 }
 
-export function AgentFileExplorer({ scope, selected, onSelect }: ExplorerProps) {
-  const phone = usePhoneLayout();
+export function AgentFileExplorer({
+  scope,
+  selected,
+  onSelect,
+  phone,
+  hidden,
+}: ExplorerProps & { phone: boolean; hidden: boolean }) {
   const panel = useRef<HTMLElement>(null);
-  const dock = useSidebarDock("right", !phone, panel);
-  const [phoneOpen, setPhoneOpen] = useState(true);
-  const open = phone ? phoneOpen : !dock.collapsed;
-  const ToggleIcon = !open ? FolderTree : phone ? PanelTopClose : PanelRightClose;
-  const toggleLabel = open ? "Collapse file explorer" : "Expand file explorer";
+  const dock = useExplorerDock(!phone, panel);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const treeId = useId();
-  const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    toggle.current?.focus({ preventScroll: true });
-  }, []);
+    if (!hidden) {
+      const current = panel.current?.querySelector<HTMLButtonElement>("button[aria-current]");
+      (current ?? panel.current)?.focus({ preventScroll: true });
+    }
+  }, [hidden]);
   function toggleDirectory(path: string) {
     setExpanded((current) => {
       const next = new Set(current);
@@ -133,28 +126,13 @@ export function AgentFileExplorer({ scope, selected, onSelect }: ExplorerProps) 
     <nav
       ref={panel}
       style={{ width: dock.width }}
-      data-rail={dock.collapsed || undefined}
+      hidden={hidden}
+      tabIndex={-1}
       className={styles.explorer}
-      data-reading={selected !== null || undefined}
       aria-label="File explorer"
     >
-      <div className={styles["explorer-toolbar"]}>
-        {open && <h3>File explorer</h3>}
-        <button
-          className={styles["tree-toggle"]}
-          type="button"
-          ref={toggle}
-          aria-expanded={open}
-          aria-controls={treeId}
-          aria-label={toggleLabel}
-          title={toggleLabel}
-          onClick={phone ? () => setPhoneOpen(!phoneOpen) : dock.toggle}
-        >
-          <ToggleIcon size={18} aria-hidden />
-          {phone && !open && "File explorer"}
-        </button>
-      </div>
-      <div className={styles.branches} id={treeId} hidden={!open}>
+      <h3 className={styles["explorer-heading"]}>File explorer</h3>
+      <div className={styles.branches} id={treeId}>
         <Directory
           scope={scope}
           path=""
@@ -162,13 +140,7 @@ export function AgentFileExplorer({ scope, selected, onSelect }: ExplorerProps) 
           selected={selected}
           expanded={expanded}
           onToggle={toggleDirectory}
-          onSelect={(path) => {
-            if (phone) {
-              toggle.current?.focus({ preventScroll: true });
-              setPhoneOpen(false);
-            }
-            onSelect(path);
-          }}
+          onSelect={onSelect}
         />
       </div>
       {dock.resize && (

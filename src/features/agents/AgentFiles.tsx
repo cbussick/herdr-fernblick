@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { FileText, X } from "lucide-react";
+import { ArrowLeft, FileText, X } from "lucide-react";
+import { usePhoneLayout } from "../../shared/ui/usePhoneLayout";
 import { FilesPane } from "./FilesPane";
 import { AgentFileExplorer } from "./AgentFileExplorer";
 import { AgentPath } from "./AgentPath";
@@ -108,6 +109,15 @@ export function AgentFiles({
 }) {
   const scope = { pane, target, cwd };
   const [file, setFile] = useState<{ path: string; visit: number } | null>(null);
+  const phone = usePhoneLayout();
+  const [browsing, setBrowsing] = useState(true);
+  const reading = phone && file !== null && !browsing;
+  const backToTree = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (reading) {
+      backToTree.current?.focus({ preventScroll: true });
+    }
+  }, [reading]);
   return (
     <FilesPane folded={folded} onFold={onFold}>
       <header className={styles.header}>
@@ -120,14 +130,26 @@ export function AgentFiles({
         </button>
       </header>
       <div className={styles.workbench}>
-        <section className={styles.preview} aria-label="File preview">
+        <section className={styles.preview} aria-label="File preview" hidden={phone && !reading}>
           {!file && (
             <p className={styles.empty}>Select a file in the explorer to read and annotate it.</p>
           )}
           {file && (
             <>
               <div className={styles.location}>
-                <FileText size={16} />
+                {phone ? (
+                  <button
+                    type="button"
+                    ref={backToTree}
+                    className={styles["back-to-tree"]}
+                    aria-label="Back to file explorer"
+                    onClick={() => setBrowsing(true)}
+                  >
+                    <ArrowLeft size={16} aria-hidden /> Files
+                  </button>
+                ) : (
+                  <FileText size={16} />
+                )}
                 <h3>{file.path}</h3>
               </div>
               <AgentPath key={file.visit} scope={scope} path={file.path}>
@@ -157,7 +179,12 @@ export function AgentFiles({
         <AgentFileExplorer
           scope={scope}
           selected={file?.path ?? null}
-          onSelect={(path) => setFile((current) => ({ path, visit: (current?.visit ?? 0) + 1 }))}
+          phone={phone}
+          hidden={reading}
+          onSelect={(path) => {
+            setFile((current) => ({ path, visit: (current?.visit ?? 0) + 1 }));
+            setBrowsing(false);
+          }}
         />
       </div>
     </FilesPane>

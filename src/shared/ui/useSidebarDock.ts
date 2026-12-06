@@ -106,6 +106,12 @@ export function useSidebarDock(
   };
 }
 
+// Ignore any legacy collapsed preference for the tree, but retain its width.
+export function useExplorerDock(enabled: boolean, panel: RefObject<HTMLElement | null>) {
+  const { width, resize } = useDock("right", enabled, panel);
+  return { width, resize };
+}
+
 // Opening Files from chat always shows the contents. Only its width is a
 // preference; folding an open file is local to that conversation.
 export function useFilesDock(panel: RefObject<HTMLElement | null>) {

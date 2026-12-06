@@ -59,20 +59,10 @@ const messages = [
 // Exercise both mirrored desktop docks against the real DOM geometry.
 async function verifyDock(page, panel, name, direction) {
   const grip = panel.getByRole("separator", { name: `Resize ${name}` });
-  const workspace = name === "workspace navigation";
-  const button = panel.getByRole("button", {
-    name: workspace
-      ? /^(Einklappen|Ausklappen): Arbeitsbereich$/
-      : /^(Collapse|Expand) file explorer$/,
-  });
   await grip.waitFor();
   const width = async () => Math.round((await panel.boundingBox()).width);
   const initial = await width();
   const box = await grip.boundingBox();
-  const panelBox = await panel.boundingBox();
-  const toggleBox = await button.boundingBox();
-  assert.ok(toggleBox.y - panelBox.y < 24, "collapse button is at the top, not buried in content");
-  assert.ok(toggleBox.width >= 44 && toggleBox.height >= 44, "toggle has a full touch target");
   await page.mouse.move(1, 1);
   assert.ok(
     await grip.evaluate((el) => {
@@ -108,16 +98,18 @@ async function verifyDock(page, panel, name, direction) {
   assert.equal(await width(), initial + 32, "release commits the new width");
   await grip.press(direction === 1 ? "ArrowLeft" : "ArrowRight");
   assert.equal(await width(), initial + 16);
-  await button.click();
-  if (workspace) {
+  if (name === "workspace navigation") {
+    const button = panel.getByRole("button", { name: /^(Einklappen|Ausklappen): Arbeitsbereich$/ });
+    const panelBox = await panel.boundingBox();
+    const toggleBox = await button.boundingBox();
+    assert.ok(toggleBox.y - panelBox.y < 24 && toggleBox.width >= 44 && toggleBox.height >= 44);
+    await button.click();
     assert.equal(await button.innerText(), "Ausklappen");
     assert.ok((await width()) < initial && (await button.boundingBox()).width <= (await width()));
-  } else {
-    assert.equal(await width(), 52);
+    assert.equal(await grip.count(), 0);
+    await button.click();
+    assert.equal(await width(), initial + 16, "expansion restores the user's width");
   }
-  assert.equal(await grip.count(), 0);
-  await button.click();
-  assert.equal(await width(), initial + 16, "expansion restores the user's width");
 }
 
 async function verifyFilesDivider(page, pane) {
@@ -447,7 +439,7 @@ for (const engine of [chromium, webkit]) {
         await activate(page.getByRole("button", { name: "Files", exact: true }));
         const reader = page.getByRole("complementary", { name: "Agent files" });
         const explorer = reader.getByRole("navigation", { name: "File explorer" });
-        const toggle = explorer.getByRole("button", { name: /^(Collapse|Expand) file explorer$/ });
+        const backToTree = reader.getByRole("button", { name: "Back to file explorer" });
         const src = explorer.getByRole("button", { name: "src", exact: true });
         const layout = explorer.getByRole("button", { name: "layout.ts" });
         const theme = explorer.getByRole("button", { name: "theme.ts" });
@@ -458,11 +450,10 @@ for (const engine of [chromium, webkit]) {
         });
         await activate(explorerHeading);
         assert.equal(await src.isVisible(), true, "the heading is not a disclosure");
-        const headingBox = await explorerHeading.boundingBox();
-        const toggleBox = await toggle.boundingBox();
-        assert.ok(
-          headingBox.x + headingBox.width <= toggleBox.x,
-          "tree toggle is separate from the heading",
+        assert.equal(
+          await explorer.getByRole("button", { name: /^(Collapse|Expand) file explorer$/ }).count(),
+          0,
+          "the only pane toggle is above Files",
         );
         assert.deepEqual(
           [...new Set(fileReads)],
@@ -475,24 +466,23 @@ for (const engine of [chromium, webkit]) {
         await contents.waitFor();
         assert.equal(await contents.inputValue(), "export const theme = 'light';");
         const phone = viewport.width < 768;
-        assert.equal(await toggle.getAttribute("aria-expanded"), String(!phone));
         if (phone) {
-          await activate(toggle);
+          assert.equal(await explorer.isVisible(), false);
+          await activate(backToTree);
+          assert.equal(await contents.isVisible(), false);
         }
         assert.equal(await theme.getAttribute("aria-current"), "true");
         await activate(src);
         assert.equal(await theme.isVisible(), false);
-        assert.equal(await contents.inputValue(), "export const theme = 'light';");
+        if (!phone) {
+          assert.equal(await contents.inputValue(), "export const theme = 'light';");
+        }
         await activate(src);
         await activate(layout);
         await contents.waitFor();
         if (!phone) {
           assert.equal(await layout.getAttribute("aria-current"), "true");
           assert.equal(await theme.getAttribute("aria-current"), null);
-          await activate(toggle);
-          assert.equal(await src.isVisible(), false);
-          assert.match(await contents.inputValue(), /const columns/);
-          await activate(toggle);
           assert.equal(await src.getAttribute("aria-expanded"), "true");
           assert.equal(await layout.isVisible(), true);
         }
@@ -532,12 +522,15 @@ for (const engine of [chromium, webkit]) {
           const leftToggle = page.getByRole("button", {
             name: /^(Einklappen|Ausklappen): Arbeitsbereich$/,
           });
+          const filesToggle = reader.getByRole("button", {
+            name: /^(Einklappen|Ausklappen): Dateibereich$/,
+          });
           await activate(leftToggle);
-          await activate(toggle);
+          await activate(filesToggle);
           await page.screenshot({
             path: `${out}/files-rails-${engine.name()}-${viewport.width}.png`,
           });
-          await activate(toggle);
+          await activate(filesToggle);
           await activate(leftToggle);
         }
         await activate(reader.getByRole("button", { name: "Comment on selection" }));
@@ -575,7 +568,7 @@ for (const engine of [chromium, webkit]) {
           );
         }
         if (phone) {
-          await activate(toggle);
+          await activate(backToTree);
         }
         await activate(theme);
         await contents.waitFor();
@@ -594,10 +587,15 @@ for (const engine of [chromium, webkit]) {
           /src\/layout\.ts, line 2\)\n\n> const columns = 2;\n\nUse one column below 768px/,
         );
         if (viewport.width >= 1194) {
-          // Restore both independent rails after a fresh page load.
+          // Older releases stored a collapsed tree. Keep its saved width, never hide it.
           const left = page.getByRole("navigation", { name: "Herdr Web overview" });
           await page.getByRole("button", { name: "Files", exact: true }).click();
-          await toggle.click();
+          await page.evaluate(() =>
+            localStorage.setItem(
+              "fernblick:sidebar:right:v1",
+              JSON.stringify({ collapsed: true, width: 202 }),
+            ),
+          );
           await left.getByRole("button", { name: "Einklappen: Arbeitsbereich" }).click();
           await page.goto(base);
           const expandLeft = left.getByRole("button", { name: "Ausklappen: Arbeitsbereich" });
@@ -605,7 +603,11 @@ for (const engine of [chromium, webkit]) {
           await page.getByRole("tab", { name: "Agents", exact: true }).click();
           await page.getByTestId("pane-row").first().click();
           await page.getByRole("button", { name: "Files", exact: true }).click();
-          await explorer.getByRole("button", { name: "Expand file explorer" }).waitFor();
+          await src.waitFor();
+          await explorer
+            .getByRole("separator", { name: "Resize file explorer" })
+            .and(page.locator('[aria-valuenow="202"]'))
+            .waitFor();
         }
         assert.deepEqual(errors, []);
         report(`${engine.name()} ${viewport.width}: file annotation flow passed`);
