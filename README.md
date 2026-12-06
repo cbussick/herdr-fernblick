@@ -245,9 +245,8 @@ the direct Pi bridge, never session-file reads or terminal command injection.
 
 In live Pi chat, open **Files** to browse the agent’s reported working directory on
 the backend machine. On desktop the file preview sits to the left of the **File
-explorer**. The tree stays visible while Files is open. Drag its edge to resize
-it, or focus the edge and use the arrow keys, Home, or End. The explorer remembers
-its desktop width. Your open file, expanded folders, and pending comments stay in place.
+explorer**. The tree stays visible while Files is open and adjusts to the pane
+width automatically. Your open file, expanded folders, and pending comments stay in place.
 
 When chat and Files are side by side, **Einklappen** above **Files** folds the
 whole right sidebar: both the file preview and the tree. Choose **Ausklappen**

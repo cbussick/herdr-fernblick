@@ -8,24 +8,17 @@ const preferences = z.object({
 });
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(n)));
 
-type Dock = "left" | "right" | "files";
+type Dock = "left" | "files";
 
 function limits(kind: Dock, available: number) {
   if (kind === "files") {
     // Keep room for both the file tree + preview, and a usable chat composer.
     return { min: 416, max: Math.max(416, available - 320), initial: available * 0.6 };
   }
-  if (kind === "left") {
-    return {
-      min: 288,
-      max: Math.max(288, Math.min(480, Math.floor(available * 0.42))),
-      initial: clamp(available * 0.26, 288, 352),
-    };
-  }
   return {
-    min: 160,
-    max: Math.max(160, Math.min(400, available - 240, Math.floor(available * 0.55))),
-    initial: clamp(available * 0.32, 160, 256),
+    min: 288,
+    max: Math.max(288, Math.min(480, Math.floor(available * 0.42))),
+    initial: clamp(available * 0.26, 288, 352),
   };
 }
 
@@ -91,12 +84,8 @@ function useDock(kind: Dock, enabled: boolean, panel: RefObject<HTMLElement | nu
 }
 
 // Desktop docks remember their own width and rail state.
-export function useSidebarDock(
-  side: "left" | "right",
-  enabled: boolean,
-  panel: RefObject<HTMLElement | null>,
-) {
-  const { prefs, save, width, resize } = useDock(side, enabled, panel);
+export function useSidebarDock(enabled: boolean, panel: RefObject<HTMLElement | null>) {
+  const { prefs, save, width, resize } = useDock("left", enabled, panel);
   const collapsed = enabled && prefs.collapsed;
   return {
     collapsed,
@@ -104,12 +93,6 @@ export function useSidebarDock(
     resize: collapsed ? null : resize,
     toggle: () => save({ ...prefs, collapsed: !collapsed }),
   };
-}
-
-// Ignore any legacy collapsed preference for the tree, but retain its width.
-export function useExplorerDock(enabled: boolean, panel: RefObject<HTMLElement | null>) {
-  const { width, resize } = useDock("right", enabled, panel);
-  return { width, resize };
 }
 
 // Opening Files from chat always shows the contents. Only its width is a

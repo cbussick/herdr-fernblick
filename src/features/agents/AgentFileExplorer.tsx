@@ -1,7 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen } from "lucide-react";
-import { useExplorerDock } from "../../shared/ui/useSidebarDock";
-import { SidebarResizeHandle } from "../../shared/ui/SidebarResizeHandle";
 import { AgentPath } from "./AgentPath";
 import type { FileScope } from "./AgentPath";
 import styles from "./AgentFiles.module.css";
@@ -98,13 +96,10 @@ export function AgentFileExplorer({
   scope,
   selected,
   onSelect,
-  phone,
   hidden,
-}: ExplorerProps & { phone: boolean; hidden: boolean }) {
+}: ExplorerProps & { hidden: boolean }) {
   const panel = useRef<HTMLElement>(null);
-  const dock = useExplorerDock(!phone, panel);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const treeId = useId();
   useEffect(() => {
     if (!hidden) {
       const current = panel.current?.querySelector<HTMLButtonElement>("button[aria-current]");
@@ -125,14 +120,13 @@ export function AgentFileExplorer({
   return (
     <nav
       ref={panel}
-      style={{ width: dock.width }}
       hidden={hidden}
       tabIndex={-1}
       className={styles.explorer}
       aria-label="File explorer"
     >
       <h3 className={styles["explorer-heading"]}>File explorer</h3>
-      <div className={styles.branches} id={treeId}>
+      <div className={styles.branches}>
         <Directory
           scope={scope}
           path=""
@@ -143,9 +137,6 @@ export function AgentFileExplorer({
           onSelect={onSelect}
         />
       </div>
-      {dock.resize && (
-        <SidebarResizeHandle {...dock.resize} controls={treeId} label="Resize file explorer" />
-      )}
     </nav>
   );
 }

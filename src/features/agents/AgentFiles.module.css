@@ -128,9 +128,8 @@
 }
 
 .explorer {
-  position: relative;
   min-width: 0;
-  flex: none;
+  flex: 0 0 clamp(10rem, 32%, 16rem);
   border-inline-start: 1px solid var(--color-border-strong);
   display: flex;
   flex-direction: column;

@@ -57,7 +57,7 @@ export function AgentList({
   const [view, setView] = useState<OverviewView>("workspaces");
   const [query, setQuery] = useState("");
   const panel = useRef<HTMLElement>(null);
-  const dock = useSidebarDock("left", docked, panel);
+  const dock = useSidebarDock(docked, panel);
   const listId = useId();
   const header = useRef<HTMLElement>(null);
   function clearSearch() {

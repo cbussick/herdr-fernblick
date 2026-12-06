@@ -179,7 +179,6 @@ export function AgentFiles({
         <AgentFileExplorer
           scope={scope}
           selected={file?.path ?? null}
-          phone={phone}
           hidden={reading}
           onSelect={(path) => {
             setFile((current) => ({ path, visit: (current?.visit ?? 0) + 1 }));
