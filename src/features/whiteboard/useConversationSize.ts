@@ -105,7 +105,7 @@ export function useConversationSize(dock: RefObject<HTMLElement | null>) {
   const minWidth = clamp(viewport.width * 0.34, 320, 448);
   const maxWidth = Math.max(minWidth, Math.min(viewport.width - 320, viewport.width * 0.65));
   const actualWidth = clamp(width ?? minWidth, minWidth, maxWidth);
-  const minFraction = Math.min(1, Math.max(snaps[0], 176 / (viewport.height || 704)));
+  const minFraction = Math.min(1, Math.max(snaps[0], 272 / (viewport.height || 1088)));
   const mobileSnaps = snaps.map((snap) => Math.max(snap, minFraction));
   const actualFraction = clamp(fraction, minFraction, 1);
   const expanded = desktop ? actualWidth > minWidth + 0.5 : actualFraction > minFraction + 0.001;

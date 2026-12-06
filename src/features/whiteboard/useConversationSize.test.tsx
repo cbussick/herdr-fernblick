@@ -155,8 +155,8 @@ it("snaps the mobile sheet to compact, half and full height, independently of de
   desktop = false;
   box = { width: 390, height: 720 };
   await mount();
-  expect(size.separator["aria-valuenow"]).toBe(25);
-  await act(async () => size.separator.onPointerDown(pointer(195, 540)));
+  expect(size.separator["aria-valuenow"]).toBe(38);
+  await act(async () => size.separator.onPointerDown(pointer(195, 448)));
   await act(async () => size.separator.onPointerMove(pointer(195, 380)));
   expect(size.separator["aria-valuenow"]).toBe(47);
   await act(async () => size.separator.onPointerUp(pointer(195, 380)));
@@ -164,7 +164,7 @@ it("snaps the mobile sheet to compact, half and full height, independently of de
   expect(size.expanded).toBe(true);
   expect(size.fullHeight).toBe(false);
   await act(async () => size.toggle());
-  expect(size.separator["aria-valuenow"]).toBe(25);
+  expect(size.separator["aria-valuenow"]).toBe(38);
   await act(async () => size.toggle());
   expect(size.fullHeight).toBe(true);
   await press("ArrowDown");
@@ -172,7 +172,7 @@ it("snaps the mobile sheet to compact, half and full height, independently of de
   expect(size.expanded).toBe(true);
   expect(size.fullHeight).toBe(false);
   await press("Home");
-  expect(size.separator["aria-valuenow"]).toBe(25);
+  expect(size.separator["aria-valuenow"]).toBe(38);
   expect(storage.has(key)).toBe(false);
   await act(async () => {
     box.height = 150;
@@ -199,13 +199,13 @@ it("prevents shrinking mobile below default and handles keyboard-sized viewports
   desktop = false;
   box = { width: 390, height: 800 };
   await mount();
-  expect(size.separator["aria-valuemin"]).toBe(25);
+  expect(size.separator["aria-valuemin"]).toBe(34);
   await act(async () => size.separator.onPointerDown(pointer(195, 600)));
   await act(async () => size.separator.onPointerMove(pointer(195, 790)));
-  expect(size.separator["aria-valuenow"]).toBe(25);
+  expect(size.separator["aria-valuenow"]).toBe(34);
   await act(async () => size.separator.onPointerUp(pointer(195, 790)));
   expect(size.expanded).toBe(false);
-  box.height = 220;
+  box.height = 340;
   await act(async () => measure());
   expect(size.separator["aria-valuenow"]).toBe(80);
   expect(size.expanded).toBe(false);

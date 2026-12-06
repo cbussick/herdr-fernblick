@@ -17,7 +17,7 @@ import { PaneConsole } from "./PaneConsole";
 import { MessageBranchDialog } from "./MessageBranchDialog";
 import { ConversationTreeDialog } from "./ConversationTreeDialog";
 import { Whiteboard } from "../whiteboard/Whiteboard";
-import type { WhiteboardConversation } from "../whiteboard/ConversationDock";
+
 interface FocusOwner {
   activeElement: unknown;
 }
@@ -35,7 +35,14 @@ function emptyLiveFixture(): LiveFixture {
 }
 const mocks = vi.hoisted(() => ({
   live: emptyLiveFixture(),
-  whiteboard: vi.fn<(props: ComponentProps<typeof Whiteboard>) => null>(() => null),
+  whiteboard: vi.fn((props: ComponentProps<typeof Whiteboard>) =>
+    props.renderConversation({
+      disabled: props.agentState !== "ready" || !props.structured,
+      preparing: false,
+      leave: (next) => next(),
+      withSavedBoard: (forward) => forward({ boardId: "a".repeat(64), revision: 1 }),
+    }),
+  ),
   command: vi.fn(),
   compact: vi.fn(),
   navigate: vi.fn(),
@@ -1418,90 +1425,70 @@ async function openBoard() {
     dispatchTestEvent(renderer.root.findByProps({ "aria-label": "Open whiteboard" }), "onClick"),
   );
 }
-function boardConversation(): WhiteboardConversation {
-  const props = mocks.whiteboard.mock.lastCall?.[0];
-  if (!props) {
-    throw new Error("Whiteboard has not rendered");
-  }
-  return props.conversation;
-}
-it("shares the text draft and live conversation but never sends hidden chat images from the board", async () => {
-  const file = new File(["image"], "image.png", { type: "image/png" });
-  await act(async () => {
-    await dispatchTestEvent(renderer.root.findByType("textarea"), "onChange", {
-      target: { value: "Existing chat draft" },
-    });
-    await dispatchTestEvent(renderer.root.findByProps({ type: "file" }), "onChange", {
-      target: { files: [file] },
-    });
-  });
-  await openBoard();
-  expect(boardConversation().draft).toBe("Existing chat draft");
-  expect(boardConversation().snapshot).toBe(mocks.live.snapshot);
-  await act(async () => boardConversation().onDraftChange("Finish the handwriting"));
-  expect(renderer.root.findByType("textarea").props.value).toBe("Finish the handwriting");
+async function typeMessage(value: string) {
   await act(async () =>
-    boardConversation().onSend({
-      boardId: "a".repeat(64),
-      revision: 1,
-      text: boardConversation().draft,
-      uploadId: "33333333-3333-4333-8333-333333333333.png",
+    dispatchTestEvent(renderer.root.findByType("textarea"), "onChange", { target: { value } }),
+  );
+}
+function submitMessage() {
+  return dispatchTestEvent(renderer.root.findByType("form"), "onSubmit", { preventDefault() {} });
+}
+it("uses one full chat composer in the board and sends its queued images to the selected board", async () => {
+  const file = new File(["image"], "image.png", { type: "image/png" });
+  const image = uploadedImage();
+  mocks.upload.mockResolvedValueOnce(image);
+  await typeMessage("Existing chat draft");
+  await act(async () =>
+    dispatchTestEvent(renderer.root.findByProps({ type: "file" }), "onChange", {
+      target: { files: [file] },
     }),
   );
+  await openBoard();
+  expect(renderer.root.findByType("textarea").props.value).toBe("Existing chat draft");
+  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "aria-label": "Open whiteboard" })).toHaveLength(0);
+  expect(renderer.root.findByProps({ "data-testid": "chat-transcript" })).toBeDefined();
+  await openSkills();
+  expect(renderer.root.findByProps({ "aria-label": "Search skills" })).toBeDefined();
+  await act(async () =>
+    dispatchTestEvent(renderer.root.findByProps({ "aria-label": "Close skills" }), "onClick"),
+  );
+  await typeMessage("");
+  await act(async () => {
+    await submitMessage();
+    await submitMessage();
+  });
   await flush();
   expect(mocks.boardPrompt).toHaveBeenCalledOnce();
   expect(mocks.boardPrompt.mock.calls[0][1]).toMatchObject({
-    text: "Finish the handwriting",
-    uploadId: "33333333-3333-4333-8333-333333333333.png",
+    text: "",
+    attachments: [image.id],
     boardId: "a".repeat(64),
     revision: 1,
   });
+  expect(mocks.upload).toHaveBeenCalledExactlyOnceWith(file);
   expect(mocks.command).not.toHaveBeenCalled();
-  expect(mocks.upload).not.toHaveBeenCalled();
-  expect(boardConversation().draft).toBe("");
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(0);
 });
-it("retains uncertain dock text and its error across Back/reopen and reconnect without replay", async () => {
+it("retains uncertain dock text and its error across Back/reopen without replay", async () => {
   mocks.boardPrompt.mockRejectedValueOnce(new Error("Delivery uncertain"));
   await openBoard();
-  await act(async () => boardConversation().onDraftChange("Keep this question"));
-  await act(async () =>
-    boardConversation().onSend({
-      boardId: "a".repeat(64),
-      revision: 1,
-      text: boardConversation().draft,
-    }),
-  );
+  await typeMessage("Keep this question");
+  await act(async () => submitMessage());
   await flush();
-  expect(boardConversation().draft).toBe("Keep this question");
-  expect(boardConversation().error).toContain("Delivery uncertain");
-  mocks.live.error = "Reconnecting";
-  await act(async () => renderer.update(render()));
-  delete mocks.live.error;
-  await act(async () => renderer.update(render()));
+  expect(renderer.root.findByType("textarea").props.value).toBe("Keep this question");
   await act(async () => dispatchTestEvent(renderer.root.findByType(Whiteboard), "onClose"));
   await openBoard();
-  expect(boardConversation().draft).toBe("Keep this question");
-  expect(boardConversation().error).toContain("Draft retained");
-  expect(mocks.boardPrompt).toHaveBeenCalledOnce();
-});
-it("locks dock submissions synchronously against duplicate taps or shortcuts", async () => {
-  await openBoard();
-  await act(async () => boardConversation().onDraftChange("Send exactly once"));
-  const submit = boardConversation().onSend;
-  await act(async () => {
-    submit({ boardId: "a".repeat(64), revision: 1, text: "Send exactly once" });
-    submit({ boardId: "a".repeat(64), revision: 1, text: "Send exactly once" });
-  });
-  await flush();
+  expect(renderer.root.findByType("textarea").props.value).toBe("Keep this question");
+  expect(testText(renderer.root)).toContain("Your draft is still here.");
   expect(mocks.boardPrompt).toHaveBeenCalledOnce();
 });
 it.each(["busy", "closed", "epoch"])(
   "revalidates a captured dock send against %s state",
   async (state) => {
     await openBoard();
-    await act(async () => boardConversation().onDraftChange("Do not send stale text"));
-    const submit = boardConversation().onSend;
+    await typeMessage("Do not send stale text");
+    const submit = captureTestEvent(renderer.root.findByType("form"), "onSubmit");
     if (state === "closed") {
       await act(async () => dispatchTestEvent(renderer.root.findByType(Whiteboard), "onClose"));
     } else if (state === "busy") {
@@ -1510,12 +1497,8 @@ it.each(["busy", "closed", "epoch"])(
       mocks.live.snapshot = { ...mocks.live.snapshot!, epoch: randomUUID() };
     }
     await act(async () => renderer.update(render()));
-    await act(async () =>
-      submit({ boardId: "a".repeat(64), revision: 1, text: "Do not send stale text" }),
-    );
-    await flush();
+    await act(async () => submit({ preventDefault() {} }));
     expect(mocks.boardPrompt).not.toHaveBeenCalled();
-    expect(mocks.upload).not.toHaveBeenCalled();
   },
 );
 it("does not clear a replacement session's draft when an old dock send is acknowledged", async () => {
@@ -1527,14 +1510,8 @@ it("does not clear a replacement session's draft when an old dock send is acknow
       }),
   );
   await openBoard();
-  await act(async () => boardConversation().onDraftChange("Identical text in another session"));
-  await act(async () =>
-    boardConversation().onSend({
-      boardId: "a".repeat(64),
-      revision: 1,
-      text: boardConversation().draft,
-    }),
-  );
+  await typeMessage("Identical text in another session");
+  await act(async () => submitMessage());
   await flush();
   mocks.live.snapshot = { ...mocks.live.snapshot!, epoch: randomUUID() };
   await act(async () => renderer.update(render()));
@@ -2098,7 +2075,7 @@ it("uses routed board views without losing the shared draft", async () => {
   expect(onViewChange).toHaveBeenCalledWith("whiteboard", "s");
   await act(async () => renderer.update(routed("whiteboard")));
   const board = renderer.root.findByType(Whiteboard);
-  expect(board.props.conversation.draft).toBe("Keep my draft");
+  expect(renderer.root.findByType("textarea").props.value).toBe("Keep my draft");
   await act(async () => dispatchTestEvent(board, "onClose"));
   expect(onViewChange).toHaveBeenCalledWith("chat", "s");
   await act(async () => renderer.update(routed("chat")));

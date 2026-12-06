@@ -642,7 +642,15 @@ export class BoardStore {
       }
     }
     requireBoard(this.grants.size < MAX_GRANTS, 429, "Too many board grants");
-    const grant: BoardGrant = { boardId, grantId: randomUUID(), mode, revision };
+    const grant: BoardGrant = {
+      boardId,
+      grantId: randomUUID(),
+      mode,
+      revision,
+    };
+    if (lifetime === "connection") {
+      grant.lifetime = lifetime;
+    }
     const record: GrantRecord = {
       grant,
       target: parsed.data,

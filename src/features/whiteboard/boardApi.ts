@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { boardPromptSchema } from "../../../packages/pi-live-chat/boardPrompt";
 import {
   boardIdSchema,
   boardTabSchema,
@@ -31,13 +32,6 @@ const sendSchema = z.object({
   text: z.string().max(29_000),
   requestId: z.string().uuid(),
 });
-const promptSchema = sendSchema
-  .omit({ uploadId: true, mode: true })
-  .extend({
-    text: z.string().trim().min(1).max(29_000),
-    uploadId: uploadIdSchema.optional(),
-  })
-  .strict();
 const boardEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("changed"),
@@ -186,14 +180,8 @@ export const boardApi = {
   async send(pane: string, input: z.infer<typeof sendSchema>, signal?: AbortSignal) {
     return forward(pane, "/send", sendSchema.parse(input), signal);
   },
-  async prompt(pane: string, input: z.infer<typeof promptSchema>, signal?: AbortSignal) {
-    return forward(pane, "/prompt", promptSchema.parse(input), signal);
-  },
-  async revoke(pane: string, target: BoardTarget, boardId: string, signal?: AbortSignal) {
-    const input = z
-      .object({ target: boardTargetSchema, boardId: boardIdSchema })
-      .parse({ target, boardId });
-    return z.object({ ok: z.literal(true) }).parse(await post(pane, "/revoke", input, signal));
+  async prompt(pane: string, input: z.infer<typeof boardPromptSchema>, signal?: AbortSignal) {
+    return forward(pane, "/prompt", boardPromptSchema.parse(input), signal);
   },
   events(
     pane: string,

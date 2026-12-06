@@ -62,6 +62,7 @@ export type BoardElement = z.infer<typeof boardElementSchema>;
 export const boardGrantSchema = z.object({
   boardId: boardIdSchema,
   grantId: z.string().uuid(),
+  lifetime: z.literal("connection").optional(),
   mode: z.enum(["read", "edit"]),
   revision: z.number().int().nonnegative(),
 });

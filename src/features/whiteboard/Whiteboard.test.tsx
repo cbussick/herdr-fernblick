@@ -14,7 +14,7 @@ import type { boardApi } from "./boardApi";
 const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   save: vi.fn(),
-  revoke: vi.fn(),
+  forward: vi.fn(),
   deleteTab: vi.fn<typeof boardApi.deleteTab>(),
   removeDrafts: vi.fn(),
   close: vi.fn(),
@@ -29,7 +29,6 @@ vi.mock("./boardApi", () => ({
     deleteTab: mocks.deleteTab,
     open: mocks.open,
     save: mocks.save,
-    revoke: mocks.revoke,
     events: mocks.events,
   },
 }));
@@ -94,7 +93,6 @@ beforeEach(async () => {
   mocks.open.mockResolvedValue(board());
   mocks.events.mockReturnValue(mocks.close);
   mocks.save.mockResolvedValue(board(2));
-  mocks.revoke.mockResolvedValue({ ok: true });
   props = {
     pane: "pane",
     agentName: "Planner",
@@ -103,14 +101,16 @@ beforeEach(async () => {
     agentState: "ready",
     structured: true,
     onClose: vi.fn(),
-    conversation: {
-      showThinking: false,
-      snapshot: { messages: [], truncated: false },
-      draft: "",
-      sending: false,
-      onDraftChange: vi.fn(),
-      onSend: vi.fn(),
-    },
+    renderConversation: (board) => (
+      <form
+        aria-label="Message from whiteboard"
+        onSubmit={() => board.withSavedBoard(mocks.forward)}
+      >
+        <button type="submit" disabled={board.disabled}>
+          Send
+        </button>
+      </form>
+    ),
   };
   await act(async () => {
     renderer = create(<Whiteboard {...props} />);
@@ -171,13 +171,7 @@ it("identifies the agent and removes sharing, history and repeated permission ex
   for (const copy of ["Share drawing", "Saved snapshots", "Agent can edit", "Prompts send"]) {
     expect(output).not.toContain(copy);
   }
-  expect(button("Stop access")).toBeDefined();
-});
-it("uses Working without repeating the agent name", async () => {
-  await act(async () => renderer.update(<Whiteboard {...props} agentState="working" />));
-  const activity = renderer.root.findByProps({ "data-testid": "whiteboard-activity" });
-  expect(activity.findByProps({ label: "Working" })).toBeDefined();
-  expect(JSON.stringify(renderer.toJSON())).not.toContain("Planner working");
+  expect(button("Stop access")).toBeUndefined();
 });
 it("leaves canvas navigation to the editor rather than overlaying its minimap", () => {
   expect(mocks.fit).not.toHaveBeenCalled();
@@ -224,19 +218,6 @@ it("ends the loader on editor failure and permits Back without an unsaved-change
     mocks.failEditor = false;
   }
 });
-it("resolves dock images against the retained Pi cwd while live chat reconnects", async () => {
-  props.conversation.snapshot = {
-    messages: [{ id: "a", role: "assistant", text: "![Preview](./preview.png)" }],
-    truncated: false,
-    status: { cwd: "/workspace/board" },
-  };
-  await act(async () => renderer.update(<Whiteboard {...props} />));
-  const src = "/api/local-images?path=%2Fworkspace%2Fboard%2F.%2Fpreview.png";
-  expect(renderer.root.findByProps({ alt: "Preview" }).props.src).toBe(src);
-  props.conversation.snapshot = undefined;
-  await act(async () => renderer.update(<Whiteboard {...props} />));
-  expect(renderer.root.findByProps({ alt: "Preview" }).props.src).toBe(src);
-});
 it.each(["nonempty", "empty", "deleted"])(
   "forwards a %s board prompt without exporting/uploading an automatic image",
   async (kind) => {
@@ -257,21 +238,18 @@ it.each(["nonempty", "empty", "deleted"])(
       }),
     );
     await flush();
-    props.conversation.draft = "Draw an elephant";
     await act(async () => renderer.update(<Whiteboard {...props} />));
     await act(async () => dispatchTestEvent(form(), "onSubmit", { preventDefault() {} }));
     await flush();
-    expect(props.conversation.onSend).toHaveBeenCalledWith({
+    expect(mocks.forward).toHaveBeenCalledWith({
       boardId: state.id,
       revision: 2,
-      text: "Draw an elephant",
     });
     expect(mocks.upload).not.toHaveBeenCalled();
     expect(props.onClose).not.toHaveBeenCalled();
   },
 );
 it("flushes manual changes before forwarding and prevents double submission", async () => {
-  props.conversation.draft = "Draw";
   await act(async () => renderer.update(<Whiteboard {...props} />));
   await act(async () => dispatchTestEvent(editor(), "onChange", board(2).scene));
   await act(async () => {
@@ -280,24 +258,21 @@ it("flushes manual changes before forwarding and prevents double submission", as
   });
   await flush();
   expect(mocks.save).toHaveBeenCalledOnce();
-  expect(props.conversation.onSend).toHaveBeenCalledOnce();
-  expect(props.conversation.onSend).toHaveBeenCalledWith(expect.objectContaining({ revision: 2 }));
+  expect(mocks.forward).toHaveBeenCalledOnce();
+  expect(mocks.forward).toHaveBeenCalledWith(expect.objectContaining({ revision: 2 }));
 });
 it("retains a draft and does not forward when flushing fails", async () => {
-  props.conversation.draft = "Keep this question";
   mocks.save.mockRejectedValueOnce(new Error("Save failed"));
   await act(async () => renderer.update(<Whiteboard {...props} />));
   await act(async () => dispatchTestEvent(editor(), "onChange", board(2).scene));
   await act(async () => dispatchTestEvent(form(), "onSubmit", { preventDefault() {} }));
   await flush();
-  expect(props.conversation.onSend).not.toHaveBeenCalled();
-  expect(props.conversation.onDraftChange).not.toHaveBeenCalled();
+  expect(mocks.forward).not.toHaveBeenCalled();
   expect(JSON.stringify(renderer.toJSON())).toContain("Draft retained");
 });
 it.each(["unmount", "busy", "unsupported", "disconnected", "invalid scene"])(
   "revalidates after %s during a pending save",
   async (change) => {
-    props.conversation.draft = "Finish this";
     const saved = deferred<BoardState>();
     mocks.save.mockReturnValueOnce(saved.promise);
     await act(async () => renderer.update(<Whiteboard {...props} />));
@@ -323,39 +298,29 @@ it.each(["unmount", "busy", "unsupported", "disconnected", "invalid scene"])(
     }
     await act(async () => saved.resolve(board(2)));
     await flush();
-    expect(props.conversation.onSend).not.toHaveBeenCalled();
+    expect(mocks.forward).not.toHaveBeenCalled();
   },
 );
 it("blocks sending while busy or without board capability", async () => {
-  props.conversation.draft = "Draw";
   await act(async () => renderer.update(<Whiteboard {...props} agentState="working" />));
   expect(button("Send").props.disabled).toBe(true);
   await act(async () => dispatchTestEvent(form(), "onSubmit", { preventDefault() {} }));
   await act(async () => renderer.update(<Whiteboard {...props} structured={false} />));
   expect(button("Send").props.disabled).toBe(true);
   expect(JSON.stringify(renderer.toJSON())).toContain("Run /reload in Pi");
-  expect(props.conversation.onSend).not.toHaveBeenCalled();
+  expect(mocks.forward).not.toHaveBeenCalled();
 });
 it("preserves drafts and exposes reconnect when the board disconnects", async () => {
-  props.conversation.draft = "Draw";
   await act(async () => renderer.update(<Whiteboard {...props} />));
   await act(async () => mocks.events.mock.lastCall![3]());
   expect(button("Send").props.disabled).toBe(true);
   expect(button("Reconnect board")).toBeDefined();
   expect(props.onClose).not.toHaveBeenCalled();
 });
-it("keeps failed revocation visible without claiming access ended", async () => {
-  await updateAccess({ mode: "edit", state: "active", expiresAt: Date.now() + 60_000 });
-  mocks.revoke.mockRejectedValueOnce(new Error("Could not revoke access"));
-  await act(async () => dispatchTestEvent(button("Stop access"), "onClick"));
-  await flush();
-  expect(renderer.root.findAllByProps({ role: "alert" })).toHaveLength(1);
-  expect(button("Stop access").props.disabled).toBe(false);
-});
 it("returning to chat or closing the view never revokes ongoing board access", async () => {
   await updateAccess({ mode: "edit", state: "active", expiresAt: Date.now() + 60_000 });
   await act(async () => dispatchTestEvent(button("← Back"), "onClick"));
   expect(props.onClose).toHaveBeenCalledOnce();
   await act(async () => renderer.unmount());
-  expect(mocks.revoke).not.toHaveBeenCalled();
+  expect(mocks.forward).not.toHaveBeenCalled();
 });

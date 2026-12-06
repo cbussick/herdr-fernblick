@@ -187,14 +187,6 @@ export class LiveBridge {
       }
     }
   }
-  revokeBoardAccess(target: Target) {
-    for (const peer of this.peers) {
-      if (peer.snapshot && matchesTarget(peer.snapshot, target)) {
-        this.clearBoardAccess(peer);
-      }
-    }
-    this.boards?.revokeTarget(target);
-  }
   private async validateBoardPeer(peer: Peer, target: Target, check: () => void) {
     const snapshot = peer.snapshot;
     if (!snapshot) {
@@ -616,7 +608,12 @@ export class LiveBridge {
       if (
         prev &&
         (prev.epoch !== next.epoch ||
-          (prev.busy && !next.busy && !next.sendPending && peer.boardRun?.expiresAt !== null))
+          (prev.capabilities?.boards && !next.capabilities?.boards) ||
+          (prev.busy &&
+            !next.busy &&
+            !next.sendPending &&
+            peer.boardRun?.expiresAt !== null &&
+            peer.boardGrant?.lifetime !== "connection"))
       ) {
         this.clearBoardAccess(peer);
       }
@@ -832,11 +829,16 @@ export class LiveBridge {
     if (command.action === "send" && command.board && !peer.snapshot.capabilities?.boards) {
       throw new LiveChatError(409, "Run /reload in Pi to enable whiteboard tools");
     }
-    if (["send", "stop", "navigate", "compact", "shutdown"].includes(command.action)) {
+    if (
+      ["send", "stop", "navigate", "shutdown"].includes(command.action) ||
+      (command.action === "compact" &&
+        peer.boardRun?.expiresAt !== null &&
+        peer.boardGrant?.lifetime !== "connection")
+    ) {
       this.clearBoardAccess(peer);
     }
     if (command.action === "send" && command.board) {
-      peer.boardRun = undefined; // Legacy explicit grant has its own bounded lease.
+      peer.boardRun = undefined; // Browser prompt pins the selected board instead of using a lazy run.
       peer.boardGrant = command.board;
     }
     const id = command.id;

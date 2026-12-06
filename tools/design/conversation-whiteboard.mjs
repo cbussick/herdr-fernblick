@@ -242,8 +242,20 @@ try {
           await dialog.getByText(/Prompts send the drawing|Agent can edit this board/).count(),
           0,
         );
-        const input = dialog.getByRole("textbox", { name: "Message the agent" });
+        const input = dialog.getByRole("textbox", { name: /^Message / });
+        const sendMessage = dialog.getByRole("button", { name: "Send message", exact: true });
+        assert.equal(await dialog.getByRole("button", { name: "Stop access" }).count(), 0);
         await input.fill("Keep this draft");
+        // The entire composer toolbar must be reachable even at the compact snap.
+        assert.equal(
+          await sendMessage.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return el.contains(
+              document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+            );
+          }),
+          true,
+        );
         await dialog.getByRole("button", { name: "New whiteboard" }).click();
         await dialog.getByRole("tab", { name: "Board 2", selected: true }).waitFor();
         const options = dialog.getByRole("button", { name: "Options for Board 2", exact: true });
@@ -391,6 +403,13 @@ try {
         );
         await dialog.getByRole("button", { name: "Expand conversation" }).click();
         await dialog.getByText("Show the agent hierarchy.", { exact: true }).waitFor();
+        await dock.getByRole("button", { name: "Jump back here" }).first().click();
+        await dock.getByRole("button", { name: "Cancel", exact: true }).waitFor();
+        await page.keyboard.press("Escape");
+        await dock
+          .getByRole("button", { name: "Cancel", exact: true })
+          .waitFor({ state: "hidden" });
+        // Closing a nested chat dialog must leave the expanded board chat open.
         await dialog.getByRole("button", { name: "Collapse conversation" }).click();
         assert.equal(await input.inputValue(), "Keep this draft");
         await page.screenshot({ path: `.runtime/her-21-evidence/${name}-${layout}-board.png` });
@@ -398,6 +417,12 @@ try {
         await dialog.waitFor({ state: "detached" });
         const chatInput = page.getByRole("textbox").first();
         assert.equal(await chatInput.inputValue(), "Keep this draft");
+        assert.equal(
+          await page
+            .getByRole("button", { name: "Open whiteboard" })
+            .evaluate((el) => el === document.activeElement),
+          true,
+        );
         await chatInput.fill("Move Planner above Backend on the whiteboard.");
         await page.getByRole("button", { name: "Send message", exact: true }).click();
         await page.waitForTimeout(100);
@@ -417,7 +442,7 @@ try {
         await dialog.getByRole("tab", { name: "API sketch" }).click();
         await dialog.getByRole("tab", { name: "API sketch", selected: true }).waitFor();
         await input.fill("Add an arrow.");
-        await dialog.getByRole("button", { name: "Send", exact: true }).click();
+        await dialog.getByRole("button", { name: "Send message", exact: true }).click();
         await page.waitForTimeout(100);
         assert.equal(requests.length, 2);
         assert.equal(requests[1].path, "/api/agents/w1%3Ap1/board/prompt");
@@ -432,10 +457,7 @@ try {
         await dialog.getByRole("tab", { name: "Overview", selected: true }).waitFor();
         await dialog.getByRole("button", { name: "Open Alternative" }).waitFor();
         assert.equal(requests[1].body.boardId, "b".repeat(64));
-        await dialog
-          .getByTestId("whiteboard-activity")
-          .getByText("Working", { exact: true })
-          .waitFor();
+        await dialog.getByTestId("chat-activity").getByText("Working", { exact: true }).waitFor();
         await page.screenshot({ path: `.runtime/her-21-evidence/${name}-${layout}-working.png` });
         if (layout === "mobile") {
           await page.setViewportSize({ width: 390, height: 500 });

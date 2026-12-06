@@ -10,6 +10,7 @@ export function WhiteboardButton({
   return (
     <button
       type="button"
+      data-ui="open-whiteboard"
       className={className}
       aria-label="Open whiteboard"
       title="Whiteboard"

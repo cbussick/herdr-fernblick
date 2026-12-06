@@ -5,6 +5,13 @@
   display: contents;
 }
 
+.split[data-embedded] {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
 .split[data-files-open] {
   display: flex;
   min-width: 0;
@@ -234,8 +241,7 @@
   scrollbar-gutter: stable;
 }
 
-/* Keep the scroll area full-width; only its content forms a centered column.
-   Scope this to the main chat so the whiteboard conversation dock is unchanged. */
+/* Keep the scroll area full-width; only its content forms a centered column. */
 .output-panel--chat > .chat-transcript {
   grid-template-columns: minmax(0, var(--chat-content-max-width));
   justify-content: center;
@@ -774,6 +780,14 @@
     --chat-composer-padding: var(--space-3);
 
     height: 100%;
+  }
+
+  .split[data-embedded] .output-panel--chat {
+    margin: 0;
+  }
+
+  .split[data-embedded] .chat-transcript {
+    padding-block: var(--space-2);
   }
 
   .console-header {

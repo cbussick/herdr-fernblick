@@ -616,19 +616,6 @@ export class BoardController {
       this.loadingLatest = false;
     }
   }
-  async revoke() {
-    const board = this.state.board;
-    if (!board || this.disposed) {
-      return;
-    }
-    await this.api.revoke(this.pane, this.target, board.id, this.abort.signal);
-    const current = this.state.board;
-    if (this.disposed || !current || current.id !== board.id) {
-      return;
-    }
-    this.patch({ board: { ...current, access: null } });
-    await this.refresh();
-  }
   dispose(keepDraft = true) {
     if (this.disposed) {
       return;

@@ -326,8 +326,8 @@ it("uses the same persisted tab directory from the browser and Pi; selecting a t
   expect((await post("rename", { boardId: other.id, title: "No" })).status).toBe(403);
   expect((await rpc(grant, "read-tab", { selectedBoardId: other.id })).ok).toBe(false);
   expect((await rpc(grant, "rename", { selectedBoardId: other.id, title: "No" })).ok).toBe(false);
-  expect((await post("revoke", { boardId: api.id })).status).toBe(200);
-  expect((await rpc(grant, "create", { title: "No" })).ok).toBe(false);
+  expect((await post("revoke", { boardId: api.id })).status).toBe(404);
+  expect((await rpc(grant, "create", { title: "Another board" })).ok).toBe(true);
 });
 it("deletes through Pi and HTTP, notifies the open board, and never reuses a deleted grant or ID", async () => {
   const state = await open();
@@ -637,7 +637,7 @@ it("slow rendering does not block opening or saving, and returns its captured re
   expect(render).toHaveBeenCalledWith(state.scene);
 });
 
-it("keeps connection-bound access through long preparation, settlement and idle, but honors Stop access", async () => {
+it("keeps connection-bound access through long preparation, settlement and idle, ending it on scope replacement", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     const run = randomUUID();
@@ -663,7 +663,7 @@ it("keeps connection-bound access through long preparation, settlement and idle,
     expect(await rpc(grant, "read", { includeImage: false })).toMatchObject({
       ok: true,
     });
-    expect((await post("revoke", { boardId: grant.boardId })).status).toBe(200);
+    expect(await control("end", run)).toMatchObject({ ok: true });
     expect(await rpc(grant, "read", { includeImage: false })).toMatchObject({
       ok: false,
     });
@@ -868,7 +868,7 @@ it("revalidates grants after asynchronous rendering and fails explicitly on bad/
   bridge.setBoardRenderer(render);
   const read = rpc(grant, "read");
   await vi.waitFor(() => expect(render).toHaveBeenCalled());
-  bridge.revokeBoardAccess(targetOf(snapshot));
+  await control("end", runId);
   finish(png);
   expect(await read).toMatchObject({ ok: false });
   expect(await control("grant", runId)).toMatchObject({ ok: false });
@@ -1121,7 +1121,7 @@ it("rejects a visual prompt for an old revision, and revokes its grant on a fail
     (await readdir(join(directory, "boards"))).filter((name) => name.endsWith(".snapshot.json")),
   ).toEqual([]);
 });
-it("whiteboard prompts reject foreign/stale/changed/unsupported targets, blanks and client-supplied attachments", async () => {
+it("whiteboard prompts reject foreign/stale/changed/unsupported targets, blanks and invalid attachments", async () => {
   const state = await open();
   const valid = {
     boardId: state.id,
@@ -1141,7 +1141,7 @@ it("whiteboard prompts reject foreign/stale/changed/unsupported targets, blanks 
   ).toBe(409);
   expect((await post("prompt", { ...valid, revision: 99 })).status).toBe(409);
   expect((await post("prompt", { ...valid, text: " " })).status).toBe(400);
-  expect((await post("prompt", { ...valid, attachments: [] })).status).toBe(400);
+  expect((await post("prompt", { ...valid, attachments: ["/not-an-upload"] })).status).toBe(400);
   snapshot = { ...snapshot, seq: 2, capabilities: undefined };
   writeFrame(socket, snapshot);
   await vi.waitFor(() => expect(bridge.current(agent).snapshot.seq).toBe(2));
@@ -1207,6 +1207,22 @@ it("image sends retain immutable snapshots without granting tools", async () => 
   };
   expect(await rpc(forged, "activate")).toMatchObject({ ok: false });
 });
+it("forwards image-only composer prompts with their revision and pin", async () => {
+  const { id: boardId, revision } = await open();
+  const attachments = [await upload(), await upload()];
+  const requestId = randomUUID();
+  expect(
+    (await post("prompt", { boardId, revision, requestId, text: "", attachments })).status,
+  ).toBe(200);
+  expect(frames).toContainEqual(
+    expect.objectContaining({
+      action: "send",
+      text: "",
+      attachments,
+      board: expect.objectContaining({ boardId, lifetime: "connection" }),
+    }),
+  );
+});
 it("agent edits work without a browser and stale revisions/revoked grants fail closed", async () => {
   const state = await open();
   const sent = await send("edit", state);
@@ -1244,10 +1260,8 @@ it("agent edits work without a browser and stale revisions/revoked grants fail c
     ok: false,
   });
   expect((await open()).scene.elements).toMatchObject([{ id: "agent-box", x: 100, y: 200 }]);
-  expect((await post("revoke", { boardId: state.id })).status).toBe(200);
-  expect(frames.some((f) => f.type === "board-revoke" && f.grantId === grant.grantId)).toBe(true);
-  expect(await rpc(grant, "read")).toMatchObject({ ok: false });
   const next = await send("edit", await open());
+  expect(await rpc(grant, "read")).toMatchObject({ ok: false });
   const nextGrant = boardGrantSchema.parse(requireValue(next.command).board);
   expect(await rpc(nextGrant, "activate")).toMatchObject({ ok: true });
   expect(await rpc(nextGrant, "read")).toMatchObject({
@@ -1377,18 +1391,19 @@ it("merges agent additions and unchanged-target edits after human saves, but rej
   expect((await open()).scene.elements).toHaveLength(4);
 });
 
-it("revokes on settlement, epoch change and connection loss; old extensions cannot get grants", async () => {
+it("preserves pinned access on settlement but not capability loss, epoch change or disconnect", async () => {
   const first = await send("edit", await open());
   const grant = boardGrantSchema.parse(requireValue(first.command).board);
   await rpc(grant, "activate");
   writeFrame(socket, { ...snapshot, seq: 2, busy: true });
   await vi.waitFor(() => expect(bridge.current(agent).snapshot.busy).toBe(true));
   writeFrame(socket, { ...snapshot, seq: 3 });
-  await vi.waitFor(async () => expect((await open()).access).toBeNull());
-  expect(await rpc(grant, "read")).toMatchObject({ ok: false });
+  await vi.waitFor(() => expect(bridge.current(agent).snapshot.seq).toBe(3));
+  expect(await rpc(grant, "read")).toMatchObject({ ok: true });
   snapshot = { ...snapshot, seq: 4, capabilities: undefined };
   writeFrame(socket, snapshot);
   await vi.waitFor(() => expect(bridge.current(agent).snapshot.seq).toBe(4));
+  expect(await rpc(grant, "read")).toMatchObject({ ok: false });
   expect((await send("edit", await open())).response.status).toBe(409);
   snapshot = { ...snapshot, seq: 5, capabilities: { boards: true } };
   writeFrame(socket, snapshot);

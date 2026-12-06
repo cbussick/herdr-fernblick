@@ -53,7 +53,9 @@ function useAnchoredOverlay(anchor: () => DOMRect, touchAction = false) {
 export function AnnotationSelectionAction({
   annotations,
   selection,
+  container,
 }: {
+  container?: HTMLElement | null;
   annotations: ChatAnnotations;
   selection: NonNullable<ChatAnnotations["selection"]>;
 }) {
@@ -77,7 +79,7 @@ export function AnnotationSelectionAction({
         <MessageIcon /> Comment
       </button>
     </div>,
-    document.body,
+    container ?? document.body,
   );
 }
 
@@ -215,7 +217,9 @@ export function AnnotationTray({
 export function AnnotationPopover({
   annotations,
   editor,
+  container,
 }: {
+  container?: HTMLElement | null;
   annotations: ChatAnnotations;
   editor: NonNullable<ChatAnnotations["editor"]>;
 }) {
@@ -317,6 +321,6 @@ export function AnnotationPopover({
         </button>
       </div>
     </div>,
-    document.body,
+    container ?? document.body,
   );
 }

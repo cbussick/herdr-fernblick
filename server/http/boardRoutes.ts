@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isUint8Array } from "node:util/types";
 import { z } from "zod";
+import { boardPromptSchema } from "../../packages/pi-live-chat/boardPrompt.js";
 import { BoardStore, BoardError } from "../boards/storage.js";
 import type { LiveBridge } from "../pi/liveBridge.js";
 import { boardSessionKey, LiveChatError } from "../pi/liveBridge.js";
@@ -75,14 +76,6 @@ const saveSchema = ownedSchema.extend({
 const exportSchema = ownedSchema
   .pick({ target: true, boardId: true })
   .extend({ scene: boardSceneSchema, quality: boardImageQualitySchema })
-  .strict();
-const promptSchema = ownedSchema
-  .extend({
-    revision: z.number().int().nonnegative(),
-    text: z.string().trim().min(1).max(29_000),
-    uploadId: uploadIdSchema.optional(),
-    requestId: z.string().uuid(),
-  })
   .strict();
 const sendSchema = ownedSchema.extend({
   revision: z.number().int().nonnegative(),
@@ -169,7 +162,7 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
       return true;
     }
     const route = url.pathname.match(
-      /^\/api\/agents\/([^/]+)\/board(?:\/(save|send|prompt|revoke|events|export|list|create|rename|delete))?$/,
+      /^\/api\/agents\/([^/]+)\/board(?:\/(save|send|prompt|events|export|list|create|rename|delete))?$/,
     );
     if (!route) {
       return false;
@@ -350,11 +343,8 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
       );
       response.setHeader("Content-Length", png.length);
       response.end(png);
-    } else if (action === "revoke") {
-      bridge.revokeBoardAccess(input.target);
-      json(response, { ok: true });
     } else if (action === "prompt") {
-      const value = promptSchema.parse(raw);
+      const value = boardPromptSchema.parse(raw);
       if (sending.has(input.target.runtime)) {
         throw new BoardError(409, "A whiteboard send is already in flight");
       }
@@ -390,14 +380,14 @@ export function createBoardRoutes(service: HerdrService, bridge: LiveBridge, boa
             "Board changed before sending. Review it before sending again.",
           );
         }
-        grant = boards.grant(ctx.id, input.target, "edit", value.revision, "request", {
+        grant = boards.grant(ctx.id, input.target, "edit", value.revision, "connection", {
           key: ctx.key,
           pinned: true,
         });
         const reply = await bridge.request(ctx.agent, input.target, {
           action: "send",
           text: value.text,
-          attachments: value.uploadId ? [value.uploadId] : [],
+          attachments: value.attachments ?? (value.uploadId ? [value.uploadId] : []),
           requestId: value.requestId,
           board: grant,
         });

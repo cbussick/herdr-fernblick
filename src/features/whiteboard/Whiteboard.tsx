@@ -13,14 +13,12 @@ import {
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { BoardTarget, BoardTab } from "../../../packages/pi-live-chat/boardProtocol";
-import { sameTarget } from "../../../packages/pi-live-chat/protocol";
 import { BoardController } from "./BoardController";
 import { BoardTabs } from "./BoardTabs";
 import { BoardExport } from "./BoardExport";
 import { downloadScene } from "./scene";
 import type { EditorHandle } from "./editorTypes";
 import { ConversationDock } from "./ConversationDock";
-import type { WhiteboardConversation } from "./ConversationDock";
 import { ScoutLogo } from "../../shared/ui/ScoutLogo";
 import styles from "./Whiteboard.module.css";
 
@@ -47,6 +45,17 @@ class EditorBoundary extends Component<
     );
   }
 }
+export interface BoardSelection {
+  boardId: string;
+  revision: number;
+}
+export interface BoardChat {
+  overlayContainer?: HTMLElement | null;
+  disabled: boolean;
+  preparing: boolean;
+  withSavedBoard: (forward: (board: BoardSelection) => void) => void;
+  leave: (next: () => void) => void;
+}
 export interface WhiteboardProps {
   pane: string;
   agentName: string;
@@ -54,7 +63,8 @@ export interface WhiteboardProps {
   target: BoardTarget;
   agentState: "ready" | "waiting" | "working" | "disconnected" | "unsupported";
   structured: boolean;
-  conversation: WhiteboardConversation;
+  renderConversation: (board: BoardChat) => ReactNode;
+  chatActions?: ReactNode;
   onClose: () => void;
 }
 export function Whiteboard(props: WhiteboardProps) {
@@ -98,10 +108,10 @@ function WhiteboardOwner(props: WhiteboardProps) {
 function WhiteboardSession({
   agentName,
   agentContext,
-  target,
   agentState,
   structured,
-  conversation,
+  renderConversation,
+  chatActions,
   onClose,
   controller,
   select,
@@ -110,18 +120,18 @@ function WhiteboardSession({
   const available = agentState === "ready";
   const dialog = useRef<HTMLDialogElement>(null);
   const active = useRef(false);
+  const [overlayContainer, setOverlayContainer] = useState<HTMLDivElement | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [editorError, setEditorError] = useState("");
   const [editorFailed, setEditorFailed] = useState(false);
-  const current = useRef({ available, structured, target, editorError });
+  const current = useRef({ available, structured, controller, editorError });
   useLayoutEffect(() => {
-    current.current = { available, structured, target, editorError };
+    current.current = { available, structured, controller, editorError };
   });
   const [leave, setLeave] = useState(false);
   const [downloadAnchor, setDownloadAnchor] = useState<HTMLElement | null>(null);
   const closeDownloads = useCallback(() => setDownloadAnchor(null), []);
-  const [revoking, setRevoking] = useState(false);
   const [ready, setReady] = useState(false);
   const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
   const onEditorReady = useCallback((handle: EditorHandle | null) => {
@@ -177,13 +187,14 @@ function WhiteboardSession({
       if (!modal || event.defaultPrevented) {
         return;
       }
-      const nativeDialog = document.querySelector<HTMLElement>(
-        "dialog[data-ui=chat-image-preview][open], dialog[data-ui=flow-component-editor][open], dialog[data-ui=board-export][open]",
-      );
+      // Native dialogs and popovers own Escape and focus while on the top layer.
+      if (document.querySelector("dialog:modal, [popover]:popover-open")) {
+        return;
+      }
       const appStatus = document.querySelector<HTMLElement>('[data-ui="app-status"]');
       if (
         event.key === "Escape" &&
-        !nativeDialog &&
+        !document.querySelector('[data-ui="annotation-popover"], [data-ui="annotation-action"]') &&
         !(isDomNode(event.target) && appStatus?.contains(event.target))
       ) {
         event.preventDefault();
@@ -192,13 +203,11 @@ function WhiteboardSession({
       if (event.key !== "Tab") {
         return;
       }
-      const scope = nativeDialog ?? modal;
       // The global notice is a sibling body portal so it stays actionable while
       // the app root is inert. Include it in this modal's normal Tab order, but
       // keep nested editor/image dialogs in control of their own focus.
-      const scopes = (!nativeDialog && appStatus ? [modal, appStatus] : [scope]).sort(
-        (left, right) =>
-          left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      const scopes = (appStatus ? [modal, appStatus] : [modal]).sort((left, right) =>
+        left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
       );
       const containsFocus = scopes.some((element) => element.contains(document.activeElement));
       const controls = scopes
@@ -219,7 +228,7 @@ function WhiteboardSession({
       const last = controls.at(-1);
       if (!first) {
         event.preventDefault();
-        scope.focus();
+        modal.focus();
       } else if (event.shiftKey && (document.activeElement === first || !containsFocus)) {
         event.preventDefault();
         last?.focus();
@@ -270,7 +279,7 @@ function WhiteboardSession({
 
   function assertTarget() {
     const now = current.current;
-    if (!active.current || !now.available || !sameTarget(now.target, controller.target)) {
+    if (!active.current || !now.available || now.controller !== controller) {
       throw new Error(
         "The agent is busy, disconnected, or this session changed. Nothing further was sent.",
       );
@@ -279,22 +288,12 @@ function WhiteboardSession({
       throw new Error("Whiteboard is disconnected or has a save conflict.");
     }
   }
-  const access = state.board?.access;
   const disconnected = agentState === "disconnected" || (Boolean(state.board) && !state.connected);
-  const activity =
-    agentState === "disconnected"
-      ? "Connection lost. Sending is paused."
-      : agentState === "unsupported"
-        ? "Run /reload in Pi to enable sending."
-        : access?.state === "pending"
-          ? `Waiting for agent to ${access.mode === "edit" ? "edit" : "inspect"}…`
-          : agentState === "waiting"
-            ? "Waiting for agent…"
-            : agentState === "working"
-              ? "Working"
-              : "";
-  const problem = conversation.error || error || editorError || state.error;
-  const status = problem || activity;
+  const status =
+    error ||
+    editorError ||
+    state.error ||
+    (disconnected ? "Connection lost. Sending is paused." : "");
   const loading = state.loading || Boolean(state.scene && !ready && !editorFailed);
   const saveStatus = loading
     ? ""
@@ -310,10 +309,10 @@ function WhiteboardSession({
               ? "Unsynced"
               : "Saved";
   const warning = Boolean(
-    problem || state.storageError || disconnected || agentState === "unsupported",
+    status || state.storageError || disconnected || agentState === "unsupported",
   );
 
-  async function back() {
+  async function back(next = onClose) {
     if (operation.current) {
       return;
     }
@@ -334,7 +333,7 @@ function WhiteboardSession({
         await controller.keepLocal();
       }
       if (active.current) {
-        onClose();
+        next();
       }
     } catch (error_) {
       if (active.current) {
@@ -402,20 +401,18 @@ function WhiteboardSession({
     }
   }
 
-  async function promptBoard() {
-    if (
-      operation.current ||
-      !available ||
-      !structured ||
-      !ready ||
-      Boolean(editorError) ||
-      conversation.sending ||
-      !conversation.draft.trim()
-    ) {
+  const chatDisabled =
+    !available ||
+    !ready ||
+    working ||
+    !structured ||
+    !state.connected ||
+    state.conflict ||
+    Boolean(editorError);
+  async function withSavedBoard(forward: (board: BoardSelection) => void) {
+    if (operation.current || chatDisabled) {
       return;
     }
-    const text = conversation.draft;
-    const send = conversation.onSend;
     operation.current = true;
     setWorking(true);
     setError("");
@@ -435,7 +432,7 @@ function WhiteboardSession({
       }
       // Flush manual drawing first. The agent reads the latest scene/image on
       // demand through the same tools as terminal and ordinary chat requests.
-      send({ boardId: board.id, revision: board.revision, text });
+      forward({ boardId: board.id, revision: board.revision });
     } catch (error_) {
       if (active.current) {
         setError(
@@ -449,22 +446,6 @@ function WhiteboardSession({
       }
     }
   }
-  async function revoke() {
-    setRevoking(true);
-    setError("");
-    try {
-      await controller.revoke();
-    } catch (error_) {
-      if (active.current) {
-        setError(error_ instanceof Error ? error_.message : "Could not stop editing");
-      }
-    } finally {
-      if (active.current) {
-        setRevoking(false);
-      }
-    }
-  }
-
   useLayoutEffect(() => {
     dismiss.current = () => {
       if (working) {
@@ -570,30 +551,20 @@ function WhiteboardSession({
             )}
           </div>
           <ConversationDock
-            boardTitle={currentTab?.title}
-            conversation={{
-              ...conversation,
-              sending: conversation.sending || working,
-              onSend: () => void promptBoard(),
+            renderConversation={renderConversation}
+            board={{
+              overlayContainer,
+              disabled: chatDisabled,
+              preparing: working,
+              withSavedBoard: (forward) => void withSavedBoard(forward),
+              leave: (next) => void back(next),
             }}
-            disabled={
-              !available ||
-              !ready ||
-              working ||
-              !structured ||
-              !state.connected ||
-              state.conflict ||
-              Boolean(editorError)
-            }
-            inert={false}
             activity={{
               message: status,
               warning,
-              working: agentState === "working" && !problem && access?.state !== "pending",
               detail: (
                 <>
                   {!structured ? <p>Run /reload in Pi to enable board editing.</p> : null}
-                  {access && disconnected ? <p>Board access may still be active.</p> : null}
                   {state.storageError ? <p>{state.storageError}</p> : null}
                 </>
               ),
@@ -610,15 +581,7 @@ function WhiteboardSession({
                       Open {otherActivity.title}
                     </button>
                   )}
-                  {access ? (
-                    <button
-                      type="button"
-                      disabled={revoking || !state.connected}
-                      onClick={() => void revoke()}
-                    >
-                      {revoking ? "Stopping…" : "Stop access"}
-                    </button>
-                  ) : null}
+                  {chatActions}
                 </>
               ),
             }}
@@ -713,6 +676,7 @@ function WhiteboardSession({
           />
         </div>
       </div>
+      <div ref={setOverlayContainer} />
       {downloadAnchor && state.scene && state.board && (
         <BoardExport
           scene={state.scene}

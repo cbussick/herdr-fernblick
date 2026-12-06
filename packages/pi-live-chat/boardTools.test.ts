@@ -135,6 +135,23 @@ it("keeps connected tools available across long idle periods and settlement with
   expect(t.pi.getActiveTools()).not.toContain("board_apply");
 });
 
+it("keeps a pinned browser board accessible after settlement and drops its pin on the next input", async () => {
+  const t = setup();
+  t.grant.lifetime = "connection";
+  await t.activate();
+  t.tools.agentStart(t.ctx);
+  t.tools.settled();
+  await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+  expect(t.pi.getActiveTools()).toContain("board_apply");
+  const reading = t.run("board_read", { includeImage: false });
+  expect(t.frames.at(-1)).toMatchObject({ action: "read", boardId: t.grant.boardId });
+  t.reply();
+  await reading;
+  await available(t);
+  expect(t.frames.at(-1)).toMatchObject({ action: "begin", lifetime: "connection" });
+  t.tools.revoke();
+});
+
 it("discovers without opening a scene and sends explicit board IDs separately from the grant", async () => {
   const t = setup();
   await available(t);
