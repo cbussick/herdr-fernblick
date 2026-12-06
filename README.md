@@ -247,12 +247,11 @@ In live Pi chat, select the folder icon beside the whiteboard in the message com
 to browse the agent’s reported working directory on
 the backend machine. On desktop the file preview sits to the left of the **File
 explorer**. The tree stays visible while Files is open and adjusts to the pane
-width automatically. Your open file, expanded folders, and pending comments stay in place.
+width automatically. Drag the chat–Files divider or use its arrow keys to resize the pane.
 
-When chat and Files are side by side, **Einklappen** above **Files** folds the
-whole right sidebar: both the file preview and the tree. Choose **Ausklappen**
-to restore it at the same width, with the same file open. The grip on the
-chat–Files divider still resizes the pane by dragging or using the arrow keys.
+Close Files with **×** or the same folder icon. Reopening it in the same live chat
+and working directory restores your selected file and expanded folders, and reads
+the contents again. This navigation is kept in memory, not across page reloads.
 
 On phones, selecting a file opens its preview. Tap **← Files** beside the path
 to return to the tree, or **Close files** to go back to chat. Select text, choose **Comment

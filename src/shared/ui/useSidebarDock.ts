@@ -95,8 +95,7 @@ export function useSidebarDock(enabled: boolean, panel: RefObject<HTMLElement | 
   };
 }
 
-// Opening Files from chat always shows the contents. Only its width is a
-// preference; folding an open file is local to that conversation.
+// Only the Files pane width is stored as a preference.
 export function useFilesDock(panel: RefObject<HTMLElement | null>) {
   const { requestedWidth, resize } = useDock("files", true, panel);
   // Let the parent flex layout track the 60% default immediately while the

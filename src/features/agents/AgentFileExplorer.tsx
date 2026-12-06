@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen } from "lucide-react";
 import { AgentPath } from "./AgentPath";
 import type { FileScope } from "./AgentPath";
@@ -8,6 +8,8 @@ type ExplorerProps = {
   scope: FileScope;
   selected: string | null;
   onSelect: (path: string) => void;
+  expanded: ReadonlySet<string>;
+  onToggle: (path: string) => void;
 };
 
 function Directory({
@@ -21,8 +23,6 @@ function Directory({
 }: ExplorerProps & {
   path: string;
   depth: number;
-  expanded: ReadonlySet<string>;
-  onToggle: (path: string) => void;
 }) {
   return (
     <AgentPath scope={scope} path={path}>
@@ -96,27 +96,17 @@ export function AgentFileExplorer({
   scope,
   selected,
   onSelect,
+  expanded,
+  onToggle,
   hidden,
 }: ExplorerProps & { hidden: boolean }) {
   const panel = useRef<HTMLElement>(null);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     if (!hidden) {
       const current = panel.current?.querySelector<HTMLButtonElement>("button[aria-current]");
       (current ?? panel.current)?.focus({ preventScroll: true });
     }
   }, [hidden]);
-  function toggleDirectory(path: string) {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(path)) {
-        next.delete(path);
-      } else {
-        next.add(path);
-      }
-      return next;
-    });
-  }
   return (
     <nav
       ref={panel}
@@ -133,7 +123,7 @@ export function AgentFileExplorer({
           depth={0}
           selected={selected}
           expanded={expanded}
-          onToggle={toggleDirectory}
+          onToggle={onToggle}
           onSelect={onSelect}
         />
       </div>

@@ -94,32 +94,36 @@ export function AgentFiles({
   onComment,
   onClose,
   pending,
-  folded,
-  onFold,
+  open,
 }: {
   pane: string;
   target: Target;
   cwd: string;
   canComment: boolean;
   pending: number;
-  folded: boolean;
-  onFold: () => void;
+  open: boolean;
   onComment: OnComment;
   onClose: () => void;
 }) {
   const scope = { pane, target, cwd };
   const [file, setFile] = useState<{ path: string; visit: number } | null>(null);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const phone = usePhoneLayout();
   const [browsing, setBrowsing] = useState(true);
-  const reading = phone && file !== null && !browsing;
+  const reading = open && phone && file !== null && !browsing;
   const backToTree = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (reading) {
       backToTree.current?.focus({ preventScroll: true });
     }
   }, [reading]);
+  // Keep navigation in memory for this target and cwd, but unmount file reads
+  // while closed so reopening shows the current contents from disk.
+  if (!open) {
+    return null;
+  }
   return (
-    <FilesPane folded={folded} onFold={onFold}>
+    <FilesPane>
       <header className={styles.header}>
         <div>
           <h2>Files</h2>
@@ -180,6 +184,16 @@ export function AgentFiles({
           scope={scope}
           selected={file?.path ?? null}
           hidden={reading}
+          expanded={expanded}
+          onToggle={(path) =>
+            setExpanded((current) => {
+              const next = new Set(current);
+              if (!next.delete(path)) {
+                next.add(path);
+              }
+              return next;
+            })
+          }
           onSelect={(path) => {
             setFile((current) => ({ path, visit: (current?.visit ?? 0) + 1 }));
             setBrowsing(false);

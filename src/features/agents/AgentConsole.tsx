@@ -158,7 +158,7 @@ function PiAgentConsole({
     typeof window === "undefined" ? null : readWhiteboardLink(window.location?.search ?? ""),
   );
   const [boardLinkError, setBoardLinkError] = useState("");
-  const [filesPane, setFilesPane] = useState<{ owner: string; folded: boolean } | null>(null);
+  const [openFilesKey, setOpenFilesKey] = useState<string | null>(null);
   const [chatImageOpen, setChatImageOpen] = useState(false);
   // A pane route still belongs to the first live conversation it observed.
   // Persistence promotion changes the URL, not that identity. Replacements must
@@ -551,8 +551,7 @@ function PiAgentConsole({
     snapshot.status.cwd !== "/"
       ? JSON.stringify([agent.pane_id, targetOf(snapshot), snapshot.status.cwd])
       : null;
-  const filesOpen = filesKey !== null && filesKey === filesPane?.owner;
-  const folded = filesOpen && filesPane.folded;
+  const filesOpen = filesKey !== null && filesKey === openFilesKey;
   if (suspended) {
     return null;
   }
@@ -943,12 +942,9 @@ function PiAgentConsole({
                     files={
                       filesKey
                         ? {
-                            expanded: filesOpen && !folded,
+                            expanded: filesOpen,
                             controls: filesOpen ? "agent-files" : undefined,
-                            onToggle: () =>
-                              setFilesPane(
-                                filesOpen && !folded ? null : { owner: filesKey, folded: false },
-                              ),
+                            onToggle: () => setOpenFilesKey(filesOpen ? null : filesKey),
                           }
                         : undefined
                     }
@@ -1107,10 +1103,9 @@ function PiAgentConsole({
       className={consoleStyles.split}
       data-embedded={board ? true : undefined}
       data-files-open={filesOpen || undefined}
-      data-files-folded={folded || undefined}
     >
       {renderChat(board)}
-      {filesOpen && snapshot && (
+      {filesKey && snapshot && (
         <AgentFiles
           key={filesKey}
           pane={agent.pane_id}
@@ -1119,10 +1114,9 @@ function PiAgentConsole({
           canComment={annotations.canBegin}
           onComment={annotations.begin}
           pending={annotations.entries.length}
-          folded={folded}
-          onFold={() => setFilesPane({ owner: filesKey, folded: !folded })}
+          open={filesOpen}
           onClose={() => {
-            setFilesPane(null);
+            setOpenFilesKey(null);
             requestAnimationFrame(() =>
               chatRoot.current?.querySelector<HTMLButtonElement>('[data-ui="open-files"]')?.focus(),
             );

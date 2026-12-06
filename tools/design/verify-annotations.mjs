@@ -112,18 +112,16 @@ async function verifyWorkspaceDock(page, panel) {
 async function verifyFilesDivider(page, pane) {
   const chat = page.getByTestId("console");
   const grip = pane.getByRole("separator", { name: "Resize Files pane" });
-  const toggle = pane.getByRole("button", { name: "Einklappen: Dateibereich" });
+  const toggle = chat.getByRole("button", { name: "Files", exact: true });
   const paneWidth = async () => Math.round((await pane.boundingBox()).width);
   const original = await paneWidth();
   const chatBox = await chat.boundingBox();
   const gripBox = await grip.boundingBox();
-  const buttonBox = await toggle.boundingBox();
+  const header = await pane.locator("header").boundingBox();
   const x = gripBox.x + gripBox.width / 2;
   const y = gripBox.y + gripBox.height / 2;
   assert.ok(Math.abs(x - (chatBox.x + chatBox.width)) <= 2, "grip is on the chat/Files seam");
-  const heading = await pane.getByRole("heading", { name: "Files", exact: true }).boundingBox();
-  assert.ok(buttonBox.y + buttonBox.height <= heading.y, "whole-pane action is above Files");
-  assert.equal(await toggle.innerText(), "Einklappen");
+  assert.ok(Math.abs(header.y - (await pane.boundingBox()).y) <= 1, "no row above Files");
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 32, y, { steps: 4 });
@@ -132,17 +130,14 @@ async function verifyFilesDivider(page, pane) {
   await grip.press("ArrowLeft");
   assert.equal(await paneWidth(), original - 16);
   await toggle.click();
-  assert.ok((await chat.boundingBox()).width > chatBox.width + 200, "fold returns space to chat");
-  assert.equal(await grip.count(), 0);
-  assert.equal(await pane.getByRole("textbox", { name: "File contents" }).count(), 0);
-  const expand = pane.getByRole("button", { name: "Ausklappen: Dateibereich" });
-  assert.equal(await expand.innerText(), "Ausklappen");
+  await pane.waitFor({ state: "detached" });
   assert.ok(
-    (await expand.boundingBox()).width <= (await paneWidth()),
-    "label fits the folded sidebar",
+    (await chat.boundingBox()).width > chatBox.width + 200,
+    "closing returns space to chat",
   );
-  assert.equal(await pane.getByRole("navigation", { name: "File explorer" }).count(), 0);
-  await expand.press("Enter");
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  await toggle.press("Enter");
+  await pane.getByRole("button", { name: "layout.ts" }).waitFor();
   assert.equal(await paneWidth(), original - 16);
   assert.equal(
     await pane.getByRole("button", { name: "layout.ts" }).getAttribute("aria-current"),
@@ -223,6 +218,7 @@ for (const engine of [chromium, webkit]) {
     page.on("pageerror", (error) => errors.push(error.message));
     const sends = [];
     const fileReads = [];
+    let filesCwd = snapshot.status.cwd;
     let failure = false;
     let hold = false;
     let release;
@@ -274,7 +270,7 @@ for (const engine of [chromium, webkit]) {
         if (url.endsWith("/files")) {
           const request = route.request().postDataJSON();
           assert.deepEqual(request.target, target);
-          assert.equal(request.expectedCwd, snapshot.status.cwd);
+          assert.equal(request.expectedCwd, filesCwd);
           fileReads.push(request.path);
           const directory = (entries) =>
             route.fulfill({ json: { kind: "directory", entries, truncated: false } });
@@ -452,6 +448,7 @@ for (const engine of [chromium, webkit]) {
           "Open whiteboard",
         );
         await draft.fill("Keep this draft");
+        assert.deepEqual(fileReads, [], "Files stays lazy while closed");
         await files.press("Enter");
         const reader = page.getByRole("complementary", { name: "Agent files" });
         await activate(reader.getByRole("button", { name: "Close files" }));
@@ -475,7 +472,7 @@ for (const engine of [chromium, webkit]) {
         assert.equal(
           await explorer.getByRole("button", { name: /^(Collapse|Expand) file explorer$/ }).count(),
           0,
-          "the only pane toggle is above Files",
+          "the explorer has no separate toggle",
         );
         assert.deepEqual(
           [...new Set(fileReads)],
@@ -488,6 +485,21 @@ for (const engine of [chromium, webkit]) {
         await contents.waitFor();
         assert.equal(await contents.inputValue(), "export const theme = 'light';");
         const phone = viewport.width < 768;
+        assert.equal(
+          await reader.getByRole("button", { name: /Einklappen|Ausklappen/ }).count(),
+          0,
+        );
+        const readsBeforeClose = fileReads.filter((path) => path === "src/theme.ts").length;
+        await activate(reader.getByRole("button", { name: "Close files" }));
+        await reader.waitFor({ state: "detached" });
+        await files.and(page.locator(":focus")).waitFor();
+        await activate(files);
+        await contents.waitFor();
+        assert.equal(await contents.inputValue(), "export const theme = 'light';");
+        assert.ok(
+          fileReads.filter((path) => path === "src/theme.ts").length > readsBeforeClose,
+          "reopen remembers the nested file path but fetches fresh contents",
+        );
         if (phone) {
           assert.equal(await explorer.isVisible(), false);
           await activate(backToTree);
@@ -540,21 +552,6 @@ for (const engine of [chromium, webkit]) {
         }
         await reader.getByText("Line 2", { exact: true }).waitFor();
         await page.screenshot({ path: `${out}/files-${engine.name()}-${viewport.width}.png` });
-        if (viewport.width >= 1194) {
-          const leftToggle = page.getByRole("button", {
-            name: /^(Einklappen|Ausklappen): Arbeitsbereich$/,
-          });
-          const filesToggle = reader.getByRole("button", {
-            name: /^(Einklappen|Ausklappen): Dateibereich$/,
-          });
-          await activate(leftToggle);
-          await activate(filesToggle);
-          await page.screenshot({
-            path: `${out}/files-rails-${engine.name()}-${viewport.width}.png`,
-          });
-          await activate(filesToggle);
-          await activate(leftToggle);
-        }
         await activate(reader.getByRole("button", { name: "Comment on selection" }));
         await comment.fill(
           "Use one column below 768px so the conversation stays readable on phones.",
@@ -564,26 +561,18 @@ for (const engine of [chromium, webkit]) {
         await comment.waitFor({ state: "hidden" });
         if (viewport.width >= 1194) {
           await verifyFilesDivider(page, reader);
-          await activate(reader.getByRole("button", { name: "Einklappen: Dateibereich" }));
-          await page.screenshot({
-            path: `${out}/files-folded-${engine.name()}-${viewport.width}.png`,
-          });
-          const filesButton = page.getByRole("button", { name: "Files", exact: true });
-          assert.equal(await filesButton.getAttribute("aria-expanded"), "false");
-          // A folded desktop pane must not strand the user if the split no longer fits.
+          await activate(files);
+          assert.equal(await files.getAttribute("aria-expanded"), "false");
+          // Reopen the same preview even if the split no longer fits.
           await page.setViewportSize({ width: 820, height: 660 });
           await reader.waitFor({ state: "hidden" });
-          await activate(filesButton);
+          await activate(files);
           await contents.waitFor();
           assert.match(await contents.inputValue(), /const columns/);
           assert.equal(await page.getByTestId("console").isVisible(), false);
           await page.setViewportSize(viewport);
           await reader.getByRole("separator", { name: "Resize Files pane" }).waitFor();
         } else {
-          assert.equal(
-            await reader.getByRole("button", { name: "Einklappen: Dateibereich" }).count(),
-            0,
-          );
           assert.equal(
             await reader.getByRole("separator", { name: "Resize Files pane" }).count(),
             0,
@@ -627,7 +616,41 @@ for (const engine of [chromium, webkit]) {
           await page.getByRole("button", { name: "Files", exact: true }).click();
           await src.waitFor();
           assert.ok((await explorer.boundingBox()).width < 400);
+          assert.equal(await src.getAttribute("aria-expanded"), "false");
+          assert.equal(await contents.count(), 0, "selection is not persisted across reloads");
         }
+        // A different cwd on the same live target must not inherit the previous path.
+        if (!(await reader.isVisible())) {
+          await activate(files);
+        }
+        if (phone) {
+          await activate(backToTree);
+        }
+        await src.waitFor();
+        if ((await src.getAttribute("aria-expanded")) !== "true") {
+          await activate(src);
+        }
+        await activate(layout);
+        await contents.waitFor();
+        filesCwd = "/projects/another";
+        await page.evaluate(
+          (cwd) =>
+            window.updateAnnotationSnapshot({
+              status: { ...window.annotationSnapshot.status, cwd },
+            }),
+          filesCwd,
+        );
+        await reader.waitFor({ state: "detached" });
+        const beforeNewScope = fileReads.length;
+        await activate(files);
+        await src.waitFor();
+        assert.equal(await src.getAttribute("aria-expanded"), "false");
+        assert.deepEqual(
+          fileReads.slice(beforeNewScope),
+          [""],
+          "do not read the previous cwd's file",
+        );
+        assert.equal(await contents.count(), 0);
         assert.deepEqual(errors, []);
         report(`${engine.name()} ${viewport.width}: file annotation flow passed`);
         continue;
