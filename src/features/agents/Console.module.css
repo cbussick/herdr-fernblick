@@ -613,7 +613,9 @@
 
 .composer-dock .prompt-composer {
   max-width: calc(var(--chat-content-max-width) + 2 * var(--chat-composer-padding));
-  padding-inline: var(--chat-composer-padding);
+
+  /* Give the toolbar room before spending width on desktop gutters in a split chat. */
+  padding-inline: clamp(var(--space-1), calc((100% - 18.5rem) / 2), var(--chat-composer-padding));
 }
 
 .prompt-composer {

@@ -245,6 +245,11 @@ try {
         const input = dialog.getByRole("textbox", { name: /^Message / });
         const sendMessage = dialog.getByRole("button", { name: "Send message", exact: true });
         assert.equal(await dialog.getByRole("button", { name: "Stop access" }).count(), 0);
+        const files = dialog.getByRole("button", { name: "Files", exact: true });
+        assert.equal(await files.count(), 1);
+        assert.ok(
+          await files.evaluate((el) => !!el.closest('[data-ui="prompt-composer-surface"]')),
+        );
         await input.fill("Keep this draft");
         // The entire composer toolbar must be reachable even at the compact snap.
         assert.equal(

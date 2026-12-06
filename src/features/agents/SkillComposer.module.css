@@ -39,6 +39,7 @@
   font-weight: 500;
 }
 
+.composer .action[aria-expanded="true"],
 .composer .skills[aria-expanded="true"] {
   background: var(--color-accent-soft);
 }

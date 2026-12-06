@@ -159,7 +159,6 @@ function PiAgentConsole({
   );
   const [boardLinkError, setBoardLinkError] = useState("");
   const [filesPane, setFilesPane] = useState<{ owner: string; folded: boolean } | null>(null);
-  const filesButton = useRef<HTMLButtonElement>(null);
   const [chatImageOpen, setChatImageOpen] = useState(false);
   // A pane route still belongs to the first live conversation it observed.
   // Persistence promotion changes the URL, not that identity. Replacements must
@@ -591,18 +590,6 @@ function PiAgentConsole({
       }}
     />
   );
-  const filesAction = filesKey && (
-    <button
-      type="button"
-      ref={filesButton}
-      className={consoleStyles["agent-view-toggle"]}
-      aria-expanded={filesOpen && !folded}
-      aria-controls={filesOpen ? "agent-files" : undefined}
-      onClick={() => setFilesPane(filesOpen && !folded ? null : { owner: filesKey, folded: false })}
-    >
-      Files
-    </button>
-  );
   function openTerminal() {
     setBoardTarget(null);
     setView("terminal");
@@ -630,7 +617,6 @@ function PiAgentConsole({
           </div>
           {editTab}
           <div className={consoleStyles["view-actions"]}>
-            {filesAction}
             <button
               type="button"
               className={consoleStyles["agent-view-toggle"]}
@@ -954,6 +940,18 @@ function PiAgentConsole({
                             }
                           }
                     }
+                    files={
+                      filesKey
+                        ? {
+                            expanded: filesOpen && !folded,
+                            controls: filesOpen ? "agent-files" : undefined,
+                            onToggle: () =>
+                              setFilesPane(
+                                filesOpen && !folded ? null : { owner: filesKey, folded: false },
+                              ),
+                          }
+                        : undefined
+                    }
                     conversationAction={action}
                   />
                 )}
@@ -1125,7 +1123,9 @@ function PiAgentConsole({
           onFold={() => setFilesPane({ owner: filesKey, folded: !folded })}
           onClose={() => {
             setFilesPane(null);
-            requestAnimationFrame(() => filesButton.current?.focus());
+            requestAnimationFrame(() =>
+              chatRoot.current?.querySelector<HTMLButtonElement>('[data-ui="open-files"]')?.focus(),
+            );
           }}
         />
       )}
@@ -1155,12 +1155,7 @@ function PiAgentConsole({
                 : "ready"
       }
       structured={Boolean(snapshot?.capabilities?.boards)}
-      chatActions={
-        <>
-          {filesAction}
-          {editTab}
-        </>
-      }
+      chatActions={editTab}
       renderConversation={renderWorkbench}
       onClose={() => {
         restoreBoardFocus.current = true;

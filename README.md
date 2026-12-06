@@ -243,7 +243,8 @@ the direct Pi bridge, never session-file reads or terminal command injection.
 
 ### Read and annotate project files
 
-In live Pi chat, open **Files** to browse the agent’s reported working directory on
+In live Pi chat, select the folder icon beside the whiteboard in the message composer
+to browse the agent’s reported working directory on
 the backend machine. On desktop the file preview sits to the left of the **File
 explorer**. The tree stays visible while Files is open and adjusts to the pane
 width automatically. Your open file, expanded folders, and pending comments stay in place.

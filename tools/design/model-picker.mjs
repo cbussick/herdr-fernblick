@@ -285,7 +285,8 @@ for (const [engine, type] of [
         await page.getByRole("button", { name: "Change model", exact: true }).count(),
         0,
       );
-      assert.equal(await toolbar.getByRole("button").count(), 5);
+      assert.equal(await toolbar.getByRole("button", { name: "Files", exact: true }).count(), 1);
+      assert.equal(await toolbar.getByRole("button").count(), 6);
       await page.screenshot({ path: `${output}/${engine}-${name}-toolbar.png` });
       await more.click();
       const tree = page.getByRole("menuitem", { name: "Tree", exact: true });

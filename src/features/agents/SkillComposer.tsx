@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Folder } from "lucide-react";
 import type { KeyboardEvent, ReactNode, RefCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getAgentSkills } from "../../shared/api/apiClient";
@@ -32,6 +33,11 @@ interface Props {
   onAttachImages: (files: Array<File>) => void;
   canOpenBoard?: boolean;
   onOpenBoard?: () => void;
+  files?: {
+    expanded: boolean;
+    controls?: string;
+    onToggle: () => void;
+  };
   conversationAction?: ReactNode;
 }
 
@@ -347,6 +353,20 @@ export function SkillComposer(props: Props) {
             onClick={props.onOpenBoard}
           />
         ) : null}
+        {props.files && (
+          <button
+            type="button"
+            data-ui="open-files"
+            className={styles.action}
+            aria-label="Files"
+            title={props.files.expanded ? "Close files" : "Open files"}
+            aria-expanded={props.files.expanded}
+            aria-controls={props.files.controls}
+            onClick={props.files.onToggle}
+          >
+            <Folder size={16} aria-hidden="true" />
+          </button>
+        )}
         <button
           type="button"
           className={styles.skills}

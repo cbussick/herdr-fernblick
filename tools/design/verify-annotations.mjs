@@ -149,6 +149,15 @@ async function verifyFilesDivider(page, pane) {
     "true",
   );
   await pane.getByRole("button", { name: /Back to chat · 1 pending comment/ }).waitFor();
+  // Even when Files takes its maximum width, opening it must not clip Send.
+  await grip.press("End");
+  const surface = chat.locator('[data-ui="prompt-composer-surface"]');
+  const composerBox = await surface.boundingBox();
+  const sendBox = await surface.getByRole("button", { name: "Send message" }).boundingBox();
+  assert.ok(
+    sendBox.x + sendBox.width <= composerBox.x + composerBox.width,
+    "Send stays inside the narrow composer",
+  );
 }
 
 const snapshot = {
@@ -433,8 +442,24 @@ for (const engine of [chromium, webkit]) {
       // Pass "files" after the browser:width argument to exercise the file reader
       // separately from the long transcript-selection audit.
       if (process.argv[4] === "files") {
-        await activate(page.getByRole("button", { name: "Files", exact: true }));
+        const composer = page.locator('[data-ui="prompt-composer-surface"]');
+        const files = composer.getByRole("button", { name: "Files", exact: true });
+        const draft = composer.getByRole("textbox", { name: /^Message / });
+        assert.equal(await page.getByRole("button", { name: "Files", exact: true }).count(), 1);
+        assert.equal(await files.innerText(), "");
+        assert.equal(
+          await files.evaluate((el) => el.previousElementSibling?.getAttribute("aria-label")),
+          "Open whiteboard",
+        );
+        await draft.fill("Keep this draft");
+        await files.press("Enter");
         const reader = page.getByRole("complementary", { name: "Agent files" });
+        await activate(reader.getByRole("button", { name: "Close files" }));
+        await files.and(page.locator(":focus")).waitFor();
+        assert.equal(await draft.inputValue(), "Keep this draft");
+        assert.equal(sends.length, 0);
+        await draft.fill("");
+        await activate(files);
         const explorer = reader.getByRole("navigation", { name: "File explorer" });
         const backToTree = reader.getByRole("button", { name: "Back to file explorer" });
         const src = explorer.getByRole("button", { name: "src", exact: true });
