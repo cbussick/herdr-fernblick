@@ -452,6 +452,18 @@ for (const engine of [chromium, webkit]) {
         const layout = explorer.getByRole("button", { name: "layout.ts" });
         const theme = explorer.getByRole("button", { name: "theme.ts" });
         await src.waitFor();
+        const explorerHeading = explorer.getByRole("heading", {
+          name: "File explorer",
+          exact: true,
+        });
+        await activate(explorerHeading);
+        assert.equal(await src.isVisible(), true, "the heading is not a disclosure");
+        const headingBox = await explorerHeading.boundingBox();
+        const toggleBox = await toggle.boundingBox();
+        assert.ok(
+          headingBox.x + headingBox.width <= toggleBox.x,
+          "tree toggle is separate from the heading",
+        );
         assert.deepEqual(
           [...new Set(fileReads)],
           [""],

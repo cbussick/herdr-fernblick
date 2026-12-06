@@ -1,5 +1,14 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderTree } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderTree,
+  PanelRightClose,
+  PanelTopClose,
+} from "lucide-react";
 import { usePhoneLayout } from "../../shared/ui/usePhoneLayout";
 import { useSidebarDock } from "../../shared/ui/useSidebarDock";
 import { SidebarResizeHandle } from "../../shared/ui/SidebarResizeHandle";
@@ -101,6 +110,7 @@ export function AgentFileExplorer({ scope, selected, onSelect }: ExplorerProps) 
   const dock = useSidebarDock("right", !phone, panel);
   const [phoneOpen, setPhoneOpen] = useState(true);
   const open = phone ? phoneOpen : !dock.collapsed;
+  const ToggleIcon = !open ? FolderTree : phone ? PanelTopClose : PanelRightClose;
   const toggleLabel = open ? "Collapse file explorer" : "Expand file explorer";
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const treeId = useId();
@@ -128,25 +138,22 @@ export function AgentFileExplorer({ scope, selected, onSelect }: ExplorerProps) 
       data-reading={selected !== null || undefined}
       aria-label="File explorer"
     >
-      <button
-        className={styles.disclosure}
-        type="button"
-        ref={toggle}
-        aria-expanded={open}
-        aria-controls={treeId}
-        aria-label={toggleLabel}
-        title={toggleLabel}
-        onClick={phone ? () => setPhoneOpen(!phoneOpen) : dock.toggle}
-      >
-        {dock.collapsed ? (
-          <FolderTree size={18} aria-hidden />
-        ) : (
-          <>
-            {open ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
-            File explorer
-          </>
-        )}
-      </button>
+      <div className={styles["explorer-toolbar"]}>
+        {open && <h3>File explorer</h3>}
+        <button
+          className={styles["tree-toggle"]}
+          type="button"
+          ref={toggle}
+          aria-expanded={open}
+          aria-controls={treeId}
+          aria-label={toggleLabel}
+          title={toggleLabel}
+          onClick={phone ? () => setPhoneOpen(!phoneOpen) : dock.toggle}
+        >
+          <ToggleIcon size={18} aria-hidden />
+          {phone && !open && "File explorer"}
+        </button>
+      </div>
       <div className={styles.branches} id={treeId} hidden={!open}>
         <Directory
           scope={scope}

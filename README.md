@@ -245,7 +245,7 @@ the direct Pi bridge, never session-file reads or terminal command injection.
 
 In live Pi chat, open **Files** to browse the agent’s reported working directory on
 the backend machine. On desktop the file preview sits to the left of the **File
-explorer**. Click the explorer heading to fold just the tree, or use **Einklappen**
+explorer**. Use the button beside the explorer heading to fold just the tree, or use **Einklappen**
 in the workspace navigation to fold the left sidebar. Drag either inner edge to resize it. You can also focus an edge and use the arrow keys,
 Home, or End. Each side remembers its desktop width and collapsed state. Your open
 file, expanded folders, and pending comments stay in place.
