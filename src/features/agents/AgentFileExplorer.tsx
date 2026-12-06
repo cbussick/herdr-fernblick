@@ -37,7 +37,7 @@ function Directory({
         return (
           <>
             {data.entries.length === 0 && (
-              <p className={styles.notice}>No visible files or folders.</p>
+              <p className={styles.notice}>No files or folders to show.</p>
             )}
             <ul className={styles["tree-list"]}>
               {data.entries.map((entry) => {

@@ -10,8 +10,8 @@ const maxBytes = 256 * 1024;
 // device or FIFO for I/O. Only reopen a checked regular file or directory.
 const pathFlags = 0o1000_0000 | constants.O_NOFOLLOW;
 const fdPath = (file: FileHandle) => `/proc/self/fd/${file.fd}`;
-const visibleName = (name: string) =>
-  Boolean(name) && !name.startsWith(".") && !/[\p{Cc}]/u.test(name);
+const validEntryName = (name: string) =>
+  Boolean(name) && name !== "." && name !== ".." && !/[\p{Cc}]/u.test(name);
 
 async function listDirectory(file: FileHandle): Promise<AgentFileResult> {
   const entries = [];
@@ -22,7 +22,7 @@ async function listDirectory(file: FileHandle): Promise<AgentFileResult> {
       truncated = true;
       break;
     }
-    if (!visibleName(entry.name) || (!entry.isFile() && !entry.isDirectory())) {
+    if (!validEntryName(entry.name) || (!entry.isFile() && !entry.isDirectory())) {
       continue;
     }
     if (entries.length >= 500) {
@@ -73,8 +73,8 @@ export async function readAgentPath(cwd: string, path: string): Promise<AgentFil
     throw new HttpError(409, "The agent must have a project working directory to browse files.");
   }
   const parts = path === "" ? [] : path.split("/");
-  if (!parts.every(visibleName) || parts.length > 128) {
-    throw new HttpError(400, "Choose a visible file or folder inside the working directory.");
+  if (!parts.every(validEntryName) || parts.length > 128) {
+    throw new HttpError(400, "Choose a file or folder inside the working directory.");
   }
   let handle: FileHandle | undefined;
   try {

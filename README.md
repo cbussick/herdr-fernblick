@@ -260,11 +260,12 @@ conversation comments. Pi receives the filename, original line range, quoted
 passage and feedback, not the whole file. Reading and commenting never edit the
 file. Reopen a file to see later changes.
 
-Files shows visible directories and regular UTF-8 text files (previews up to
-256 KiB). It does not follow symlinks, open dot-prefixed entries, or browse
+Files lists directories and regular files, including dotfiles and dot directories.
+It previews UTF-8 text up to 256 KiB. It does not follow symlinks or browse
 from the filesystem root. The root comes from the live agent, not an arbitrary
 browser-supplied path. People with access to this private dashboard can read
-project files readable by the backend user; keep it tailnet-only.
+project files readable by the backend user, including sensitive files such as
+`.env`; keep it tailnet-only.
 
 ### Local images in chat
 

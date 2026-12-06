@@ -23,6 +23,8 @@ beforeEach(async () => {
   await writeFile(join(cwd, "docs", "plan.md"), "# Plan\n");
   await writeFile(join(cwd, "code.ts"), "export {};");
   await writeFile(join(cwd, ".secret"), "hidden");
+  await mkdir(join(cwd, ".config"));
+  await writeFile(join(cwd, ".config", ".settings"), "nested");
   await symlink(dir, join(cwd, "linked-dir"));
   await symlink(join(cwd, ".secret"), join(cwd, "linked-file"));
   peer.snapshot.status.cwd = cwd;
@@ -61,19 +63,35 @@ it("lists one level, folders first, and reads only the selected text", async () 
   expect(await root.json()).toEqual({
     kind: "directory",
     entries: [
+      { name: ".config", directory: true },
       { name: "docs", directory: true },
+      { name: ".secret", directory: false },
       { name: "code.ts", directory: false },
     ],
     truncated: false,
   });
   expect(await (await browse("docs/plan.md")).json()).toEqual({ kind: "file", text: "# Plan\n" });
 });
-it("refuses out-of-root, hidden and linked paths, even when requested directly", async () => {
+it("browses dot directories and previews dotfiles at any level", async () => {
+  expect(await (await browse(".secret")).json()).toEqual({ kind: "file", text: "hidden" });
+  expect(await (await browse(".config")).json()).toEqual({
+    kind: "directory",
+    entries: [{ name: ".settings", directory: false }],
+    truncated: false,
+  });
+  expect(await (await browse(".config/.settings")).json()).toEqual({
+    kind: "file",
+    text: "nested",
+  });
+});
+it("refuses out-of-root, malformed and linked paths, even when requested directly", async () => {
   for (const path of [
     dir,
     "../secret",
     "docs/../code.ts",
-    ".secret",
+    ".config/../.secret",
+    "./.secret",
+    ".config//.settings",
     "linked-file",
     "linked-dir",
     "linked-dir/project/.secret",
