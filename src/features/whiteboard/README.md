@@ -12,7 +12,7 @@ A panel message pins the board ID captured at Send. Access is automatic for the 
 
 `AgentConsole` owns the live subscription, draft, attachments and send mutation for both layouts. It renders a single chat in the normal console or in the whiteboard dock, not both. The header names the agent and workspace/tab. A captured runtime/epoch/session owns each mounted board. Confirmed identity replacement unmounts it, closes SSE, aborts pending browser work and persists the last local scene. Temporarily missing live state pauses sends without dismissing the canvas. Navigation/unmount never revokes the agent's current board request.
 
-Focus the canvas and paste a copied image (Ctrl+V or ⌘V) to add it as an image card near the center of the viewport. Paste accepts PNG, JPEG, WebP and GIF files up to 2 MiB each, subject to board limits. Pasted cards save and undo like other edits. Clipboard images pasted in the chat composer still become chat attachments; pasting an image URL does not fetch it.
+Focus the canvas and paste a copied image (Ctrl+V or ⌘V) to add it as a standalone image at the center of the viewport. Paste accepts PNG, JPEG, WebP and GIF files up to 2 MiB each, subject to board limits. Pasted images save, undo and export like other components. Select an image to resize it without stretching it. Existing image cards stay unchanged. Clipboard images pasted in the chat composer still become chat attachments; pasting an image URL does not fetch it.
 
 Explicit inertness and focus containment keep the background inactive while permitting nested editor dialogs, chat image previews and the shared app-update notification. Back restores focus. The dialog follows the visual viewport so mobile keyboards do not cover the composer.
 

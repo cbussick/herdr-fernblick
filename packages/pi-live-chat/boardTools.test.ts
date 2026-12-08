@@ -818,7 +818,7 @@ it("bounds strict tool input and forwards revision/operationId without automatic
     },
     {
       ...apply(),
-      operations: [{ op: "create", id: "box", kind: "image", x: 0, y: 0 }],
+      operations: [{ op: "create", id: "box", kind: "unknown", x: 0, y: 0 }],
     },
   ]) {
     await expect(t.run("board_apply", invalid)).rejects.toThrow("Invalid");

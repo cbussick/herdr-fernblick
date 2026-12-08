@@ -23,7 +23,16 @@ export function catalogEntry(kind: Kind) {
   }
   return item;
 }
-export const colors = ["#f28b3c", "#e2bd35", "#429beb", "#43b879", "#eb6666", "#9170e8", "#596579"];
+export const colors = [
+  "#f28b3c",
+  "#e2bd35",
+  "#429beb",
+  "#43b879",
+  "#eb6666",
+  "#9170e8",
+  "#596579",
+  "#429beb",
+];
 // Image data is transient UI state only. scene.ts moves it to the asset map at the boundary.
 export type ComponentData = Omit<FlowComponentProps, "imageId"> & { kind: Kind; image: string };
 export type ComponentNode = Node<ComponentData, "component">;

@@ -103,7 +103,7 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     expect(await cursor()).toBe("default");
   });
 
-  it("pastes a raster image as an undoable board asset without taking over text paste", async () => {
+  it("pastes a standalone, proportionally resizable image and exports it without card chrome", async () => {
     await loadEditor();
     const editor = page.getByTestId("flow-board-editor");
     const paste = (type: string, target = editor) =>
@@ -112,9 +112,13 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
         if (type === "text/plain") {
           clipboardData.setData(type, "https://example.test/image.png");
         } else {
-          const png = atob(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9l8AAAAASUVORK5CYII=",
-          );
+          const canvas = document.createElement("canvas");
+          canvas.width = 320;
+          canvas.height = 160;
+          const paint = canvas.getContext("2d")!;
+          paint.fillStyle = "red";
+          paint.fillRect(0, 0, canvas.width, canvas.height);
+          const png = atob(canvas.toDataURL("image/png").split(",")[1]);
           clipboardData.items.add(
             new File([Uint8Array.from(png, (c) => c.charCodeAt(0))], "clipboard", { type }),
           );
@@ -137,17 +141,50 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     await page.waitForFunction(() => window.flowTest.changes.length === 1);
     const scene = await page.evaluate(() => window.flowTest.changes[0]);
     expect(scene.elements).toHaveLength(1);
-    const [card] = scene.elements;
+    const [image] = scene.elements;
     const [asset] = Object.values(scene.files);
-    expect(card).toMatchObject({ kind: "card", props: { imageId: asset.id } });
+    expect(image).toMatchObject({
+      kind: "image",
+      width: 320,
+      height: 160,
+      props: { imageId: asset.id },
+    });
     expect(asset.mimeType).toBe("image/png");
-    await page.getByTestId(`component-${card.id}`).locator("img").waitFor();
+    const component = page.getByTestId(`component-${image.id}`);
+    await component.getByRole("img", { name: "Pasted image" }).waitFor();
+    expect(await component.textContent()).toBe("");
+    expect(await component.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
     await page.keyboard.press("Control+z");
     await page.waitForFunction(() => window.flowTest.changes.at(-1)?.elements[0].isDeleted);
     expect(await page.evaluate(() => window.flowTest.changes.at(-1)?.files)).toEqual({});
     await page.keyboard.press("Control+Shift+z");
     await page.waitForFunction(() => window.flowTest.changes.length === 3);
     expect(await page.evaluate(() => window.flowTest.changes.at(-1)?.files)).toEqual(scene.files);
+
+    await component.click();
+    const handle = component.locator(".react-flow__resize-control.handle.bottom.right");
+    await handle.waitFor();
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2 + 20, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForFunction(() => window.flowTest.changes.length === 4);
+    const resized = await page.evaluate(() => window.flowTest.changes.at(-1)!);
+    expect(resized.elements[0].width).toBeGreaterThan(image.width);
+    expect(resized.elements[0].width / resized.elements[0].height).toBeCloseTo(2);
+
+    await page.goto(`${origin}/flow-board-render.html`);
+    await page.evaluate(
+      (raw) => window.prepareFlowBoardScene(JSON.parse(raw)),
+      JSON.stringify(resized),
+    );
+    const exported = page.locator(`[data-render-node="${image.id}"]`);
+    await exported.getByRole("img", { name: "Pasted image" }).waitFor();
+    expect(await exported.textContent()).toBe("");
+    expect(await exported.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+      "rgba(0, 0, 0, 0)",
+    );
   });
 
   it("restores the grid pixels at the marquee origin after release", async () => {

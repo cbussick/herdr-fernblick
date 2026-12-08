@@ -181,7 +181,7 @@ export function ComponentEditor({
     setLoading(true);
     setError("");
     try {
-      const url = await readBoardImage(file);
+      const { url } = await readBoardImage(file);
       if (alive.current) {
         patch({ image: url });
       }

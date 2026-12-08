@@ -21,6 +21,16 @@ function Picture({ data }: { data: ComponentData }) {
 }
 export const ComponentContent = memo(function ComponentContent({ data }: { data: ComponentData }) {
   const showPicture = !!(data.image || data.icon);
+  if (data.kind === "image") {
+    return (
+      <img
+        className={styles["standalone-image"]}
+        src={data.image}
+        alt={data.title}
+        draggable={false}
+      />
+    );
+  }
   if (data.kind === "boundary") {
     return (
       <div className={styles["boundary-label"]}>
@@ -100,6 +110,7 @@ export const ComponentContent = memo(function ComponentContent({ data }: { data:
 });
 export function ComponentView({ id, data, selected, isConnectable }: NodeProps<ComponentNode>) {
   const edit = useContext(EditContext);
+  const image = data.kind === "image";
   return (
     <div
       className={styles["component"]}
@@ -111,8 +122,9 @@ export function ComponentView({ id, data, selected, isConnectable }: NodeProps<C
     >
       <NodeResizer
         isVisible={selected}
-        minWidth={data.kind === "boundary" ? 260 : data.kind === "icon" ? 110 : 220}
-        minHeight={data.kind === "boundary" ? 180 : 80}
+        minWidth={image ? 1 : data.kind === "boundary" ? 260 : data.kind === "icon" ? 110 : 220}
+        minHeight={image ? 1 : data.kind === "boundary" ? 180 : 80}
+        keepAspectRatio={image}
         color={data.color}
         handleClassName={styles["no-drag"]}
         lineClassName={styles["no-drag"]}
@@ -130,7 +142,7 @@ export function ComponentView({ id, data, selected, isConnectable }: NodeProps<C
         />
       ))}
       <ComponentContent data={data} />
-      {selected && (
+      {selected && !image && (
         <button
           type="button"
           className={`${styles["edit-badge"]} ${styles["no-drag"]}`}

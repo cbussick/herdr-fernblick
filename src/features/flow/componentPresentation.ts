@@ -59,14 +59,12 @@ const pickerIcons = {
   detail: List,
   table: Table,
   comment: MessageSquare,
-} satisfies Record<Kind, LucideIcon>;
+} satisfies Record<Exclude<Kind, "image">, LucideIcon>;
 export const pickerItems = [
-  ...flowCatalog.map(({ id, name, description }) => ({
-    id,
-    name,
-    description,
-    Glyph: pickerIcons[id],
-  })),
+  // Image nodes originate from clipboard files, not empty component templates.
+  ...flowCatalog.flatMap(({ id, name, description }) =>
+    id === "image" ? [] : [{ id, name, description, Glyph: pickerIcons[id] }],
+  ),
   { id: "text" as const, name: "Text", description: "A plain text label or heading.", Glyph: Type },
 ];
 

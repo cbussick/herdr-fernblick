@@ -50,7 +50,9 @@ export function validateScene(input: unknown): ValidatedScene {
   }
   return { ...scene, elements };
 }
-export async function readBoardImage(file: File): Promise<string> {
+export type DecodedBoardImage = { url: string; width: number; height: number };
+
+export async function readBoardImage(file: File): Promise<DecodedBoardImage> {
   if (!rasterMime.safeParse(file.type).success || file.size > 2 * 1024 * 1024) {
     throw new Error("Choose a PNG, JPEG, WebP, or GIF up to 2 MiB.");
   }
@@ -74,7 +76,7 @@ export async function readBoardImage(file: File): Promise<string> {
     if (!image.naturalWidth || !image.naturalHeight) {
       throw new Error("Empty image");
     }
-    return url;
+    return { url, width: image.naturalWidth, height: image.naturalHeight };
   } catch {
     throw new Error("That image could not be loaded. Try another image.");
   }
@@ -108,7 +110,8 @@ export function toDiagram(input: BoardScene): Diagram {
           Number(a.type === "component" && a.kind === "boundary"),
       )
       .map((e) => {
-        const fixedHeight = e.type === "ink" || e.type === "primitive" || e.kind === "boundary";
+        const fixedHeight =
+          e.type === "ink" || e.type === "primitive" || e.kind === "boundary" || e.kind === "image";
         const common: Pick<Node, "id" | "position" | "width" | "height" | "style"> = {
           id: e.id,
           position: { x: e.x, y: e.y },
@@ -116,9 +119,7 @@ export function toDiagram(input: BoardScene): Diagram {
           height: fixedHeight ? e.height : undefined,
           style: {
             width: e.width,
-            ...(e.type === "ink" || e.type === "primitive" || e.kind === "boundary"
-              ? { height: e.height }
-              : { minHeight: e.height }),
+            ...(fixedHeight ? { height: e.height } : { minHeight: e.height }),
           },
         };
         if (e.type === "primitive") {

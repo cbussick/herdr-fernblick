@@ -16,7 +16,15 @@ const color = z.string().regex(/^#[a-fA-F0-9]{6}$/);
 const coordinate = z.number().finite().min(-1_000_000).max(1_000_000);
 const dimension = z.number().finite().min(1).max(100_000);
 const text = z.string().max(4000);
-export const flowKinds = ["boundary", "card", "icon", "detail", "table", "comment"] as const;
+export const flowKinds = [
+  "boundary",
+  "card",
+  "icon",
+  "detail",
+  "table",
+  "comment",
+  "image",
+] as const;
 export type FlowKind = (typeof flowKinds)[number];
 export const flowIcons = [
   "",
@@ -132,6 +140,7 @@ export const flowCatalog = flowKinds.map((kind) => ({
     detail: "Detail Node",
     table: "Table Node",
     comment: "Comment Node",
+    image: "Image",
   }[kind],
   description: {
     boundary: "Labeled colored container; contained components move with it.",
@@ -140,17 +149,21 @@ export const flowCatalog = flowKinds.map((kind) => ({
     detail: "Title, subtitle and editable text/grouped fields, with row highlights.",
     table: "Title, subtitle and editable columns and rows.",
     comment: "Tinted annotation with title, subtitle, body and optional icon/image.",
+    image: "Standalone raster image. Requires an existing imageId; title is alternative text.",
   }[kind],
-  editableProps: [
-    "title",
-    "subtitle",
-    "body",
-    "color",
-    "icon",
-    "imageId",
-    ...(kind === "detail" ? ["fields"] : []),
-    ...(kind === "table" ? ["columns", "rows"] : []),
-  ],
+  editableProps:
+    kind === "image"
+      ? ["title", "imageId"]
+      : [
+          "title",
+          "subtitle",
+          "body",
+          "color",
+          "icon",
+          "imageId",
+          ...(kind === "detail" ? ["fields"] : []),
+          ...(kind === "table" ? ["columns", "rows"] : []),
+        ],
 }));
 export function defaultFlowProps(kind: FlowKind): FlowComponentProps {
   const catalogEntry = flowCatalog.find((item) => item.id === kind);
@@ -170,6 +183,7 @@ export function defaultFlowProps(kind: FlowKind): FlowComponentProps {
         detail: "list",
         table: "table",
         comment: "message",
+        image: "",
       } as const
     )[kind],
     imageId: null,
@@ -211,6 +225,9 @@ export function validateFlowGraph(scene: {
     if (e.type === "component") {
       if (e.props.rows.some((row) => row.length !== e.props.columns.length)) {
         throw new Error("Table row/column count mismatch");
+      }
+      if (e.kind === "image" && e.props.imageId === null) {
+        throw new Error("Image component requires an image asset");
       }
       if (e.props.imageId !== null && !Object.hasOwn(scene.files, e.props.imageId)) {
         throw new Error("Component image asset is missing");

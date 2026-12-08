@@ -12,6 +12,7 @@ import {
   MAX_FLOW_BACKUP_BYTES,
   replacementScene,
 } from "./scene";
+import type { DecodedBoardImage } from "./scene";
 import "@xyflow/react/dist/style.css";
 import "@fontsource/nunito/400.css";
 import "@fontsource/nunito/600.css";
@@ -176,7 +177,7 @@ function Playground(props: BoardEditorProps) {
   }
   const canvas = useRef<HTMLDivElement>(null);
   const pasteRequest = useRef<symbol | null>(null);
-  const insertPastedImage = useRef<(image: string) => void>(() => {});
+  const insertPastedImage = useRef<(image: DecodedBoardImage) => void>(() => {});
   useLayoutEffect(
     () => () => {
       // Ignore a late read after switching, locking, or replacing the board.
@@ -405,7 +406,7 @@ function Playground(props: BoardEditorProps) {
       if (locked || placement) {
         return;
       }
-      if (node?.type === "component") {
+      if (node?.type === "component" && node.data.kind !== "image") {
         setEditing({ id, data: node.data });
       } else if (node?.type === "primitive" && node.data.shape === "text") {
         setTextDraft(node);
@@ -413,7 +414,7 @@ function Playground(props: BoardEditorProps) {
     },
     [flow, locked, placement],
   );
-  function add(kind: Kind | "text") {
+  function add(kind: Exclude<Kind, "image"> | "text") {
     if (locked) {
       return;
     }
@@ -641,7 +642,7 @@ function Playground(props: BoardEditorProps) {
     touch();
   }
   useLayoutEffect(() => {
-    insertPastedImage.current = (image) => {
+    insertPastedImage.current = ({ url, width: naturalWidth, height: naturalHeight }) => {
       const bounds = canvas.current?.getBoundingClientRect();
       if (
         locked ||
@@ -656,17 +657,25 @@ function Playground(props: BoardEditorProps) {
         return;
       }
 
-      const width = 400;
+      const zoom = flow.getZoom();
+      const scale = Math.min(
+        1,
+        400 / Math.max(naturalWidth, naturalHeight),
+        (bounds.width * 0.8) / (zoom * naturalWidth),
+        (bounds.height * 0.8) / (zoom * naturalHeight),
+      );
+      const width = Math.max(1, naturalWidth * scale);
+      const height = Math.max(1, naturalHeight * scale);
       const center = flow.screenToFlowPosition({
         x: bounds.left + bounds.width / 2,
         y: bounds.top + bounds.height / 2,
       });
-      const node = makeNode("card", center.x - width / 2, center.y - 120, {
-        ...defaults("card"),
+      const node = makeNode("image", center.x - width / 2, center.y - height / 2, {
+        ...defaults("image"),
         title: "Pasted image",
-        image,
+        image: url,
       });
-      node.style = { width };
+      node.style = { width, height };
       node.selected = true;
       const nextNodes = [...nodes.map(deselect), node];
       const nextEdges = edges.map(deselect);
@@ -1071,7 +1080,7 @@ function Playground(props: BoardEditorProps) {
                 (selected.length > 0 || selectedEdges.length > 0) && (
                   <div className={styles["selection-bar"]} aria-label="Selection actions">
                     <span>{selected.length + selectedEdges.length} selected</span>
-                    {(one?.type === "component" ||
+                    {((one?.type === "component" && one.data.kind !== "image") ||
                       (one?.type === "primitive" && one.data.shape === "text")) && (
                       <button
                         type="button"

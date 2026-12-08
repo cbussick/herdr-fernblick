@@ -14,13 +14,37 @@ const card = (id: string) => ({
   parentId: null,
   props: defaultFlowProps("card"),
 });
-it.each(flowKinds)("validates bounded default props for %s", (kind) => {
+it.each(flowKinds.filter((kind) => kind !== "image"))(
+  "validates bounded default props for %s",
+  (kind) => {
+    expect(
+      validateFlowGraph({
+        elements: [{ ...card("node"), kind, props: defaultFlowProps(kind) }],
+        files: {},
+      }),
+    ).toHaveLength(1);
+  },
+);
+it("requires a standalone image to reference a stored asset", () => {
+  const image = { ...card("node"), kind: "image", props: defaultFlowProps("image") };
+  expect(() => validateFlowGraph({ elements: [image], files: {} })).toThrow(
+    "requires an image asset",
+  );
+  const withAsset = { ...image, props: { ...image.props, imageId: "asset" } };
+  expect(() => validateFlowGraph({ elements: [withAsset], files: {} })).toThrow("asset is missing");
   expect(
     validateFlowGraph({
-      elements: [{ ...card("node"), kind, props: defaultFlowProps(kind) }],
-      files: {},
+      elements: [withAsset],
+      files: {
+        asset: {
+          id: "asset",
+          mimeType: "image/png",
+          dataURL: "data:image/png;base64,AA==",
+          created: 1,
+        },
+      },
     }),
-  ).toHaveLength(1);
+  ).toEqual([withAsset]);
 });
 it("rejects legacy scenes and requires an explicit flow engine", () => {
   const legacy = { elements: [], files: {}, background: "#ffffff" };

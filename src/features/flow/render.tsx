@@ -157,7 +157,7 @@ export async function prepareFlowBoardScene(
             left: p.x,
             top: p.y,
             width: n.width,
-            height: n.data.kind === "boundary" ? n.height : "auto",
+            height: n.height ?? "auto",
             minHeight: Number(n.style?.minHeight ?? n.height ?? 80),
             zIndex: n.data.kind === "boundary" ? -1 : 0,
           }}
