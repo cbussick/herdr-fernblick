@@ -189,15 +189,11 @@ function PiAgentConsole({
     expectedSessionId && live.snapshot && live.snapshot.identity.sessionId !== expectedSessionId,
   );
   const snapshot = sessionMismatch ? undefined : live.snapshot;
-  const {
-    draft: editor,
-    text: prompt,
-    attachments,
-    sending,
-  } = useChatDraft(
+  const chatDraft = useChatDraft(
     expectedSessionId ?? snapshot?.identity.sessionId ?? agent.pi_session_id,
     composer?.text ?? "",
   );
+  const { draft: editor, text: prompt, attachments, sending } = chatDraft;
   const attachmentPreviewIndex = attachments.findIndex(
     (image) => image.previewUrl === attachmentPreview,
   );
@@ -375,12 +371,16 @@ function PiAgentConsole({
     },
     onSuccess: (_ack, draft) => {
       const latest = liveContext.current.lastSnapshot;
-      if (latest && !matchesTarget(latest, draft.target)) {
+      if (draft.annotationIds) {
+        // The ACK belongs to the submitted draft, even if its console was replaced.
+        draft.owner.removeAnnotations(draft.annotationIds);
+        if (editor === draft.owner && (!latest || matchesTarget(latest, draft.target))) {
+          annotations.announceForwarded();
+        }
         resetSend();
         return;
       }
-      if (draft.annotationIds) {
-        annotations.acknowledge(draft.annotationIds);
+      if (latest && !matchesTarget(latest, draft.target)) {
         resetSend();
         return;
       }
@@ -402,6 +402,7 @@ function PiAgentConsole({
   const resetSend = send.reset;
   const composerSending = sending || send.isPending;
   const annotations = useChatAnnotations(
+    chatDraft,
     snapshot,
     view === "chat" && !treeTarget && !branchPoint && !chatImageOpen && attachmentPreviewIndex < 0,
     outputRef,

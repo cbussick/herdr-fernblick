@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import type { Agent } from "../../shared/api/contracts";
 import type { Snapshot } from "../../../packages/pi-live-chat/protocol";
 import { AgentConsole } from "./AgentConsole";
+import { AgentFiles } from "./AgentFiles";
 import { ChatDraftsProvider } from "./ChatDraftsProvider";
 import { PaneConsole } from "./PaneConsole";
 import { MessageBranchDialog } from "./MessageBranchDialog";
@@ -285,6 +286,89 @@ it.each(["ack", "failure"])(
       outcome === "ack" ? "" : "Same text",
     );
     expect(draftFiles()).toEqual(outcome === "ack" ? [] : ["a.png"]);
+    expect(mocks.command).toHaveBeenCalledTimes(1);
+  },
+);
+
+const annotationTrays = () => renderer.root.findAllByProps({ "aria-label": "Pending annotations" });
+const buttonWithText = (label: string) =>
+  renderer.root.findAllByType("button").find((node) => testText(node).trim() === label)!;
+const reviewComments = () =>
+  act(async () =>
+    dispatchTestEvent(
+      renderer.root.findByProps({ "aria-controls": "pending-annotation-list" }),
+      "onClick",
+    ),
+  );
+
+async function addComment(comment: string) {
+  await act(async () =>
+    dispatchTestEvent(
+      renderer.root.findByType(AgentFiles),
+      "onComment",
+      { filePath: "/project/notes.txt", firstLine: 3, lastLine: 3, quote: "Selected line" },
+      () => new DOMRect(),
+    ),
+  );
+  await act(async () =>
+    dispatchTestEvent(renderer.root.findByProps({ id: "annotation-comment" }), "onChange", {
+      target: { value: comment },
+    }),
+  );
+  await act(async () => dispatchTestEvent(buttonWithText("Add comment"), "onClick"));
+}
+
+it.each(["ack", "failure"])(
+  "restores pending comments across agent switches and applies a late %s only to the sender",
+  async (outcome) => {
+    vi.stubGlobal("document", {
+      body: {},
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal("window", {
+      getSelection: () => null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+      },
+    );
+    const snapshot = mocks.live.snapshot!;
+    mocks.live.snapshot = { ...snapshot, status: { ...snapshot.status, cwd: "/project" } };
+    let finish!: () => void;
+    mocks.command.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        finish = () =>
+          outcome === "ack"
+            ? resolve({ type: "ack", outcome: "invoked" })
+            : reject(new Error("delivery uncertain"));
+      }),
+    );
+
+    await visitConversation("A");
+    await addComment("Only for A");
+    await visitConversation("B");
+    expect(annotationTrays()).toHaveLength(0);
+    await addComment("Only for B");
+    await visitConversation("A");
+    expect(testText(annotationTrays()[0])).toContain("1 pending comment");
+    await reviewComments();
+    expect(testText(annotationTrays()[0])).toContain("Only for A");
+    expect(testText(annotationTrays()[0])).toContain("Selected line");
+    await act(async () => dispatchTestEvent(buttonWithText("Send comment"), "onClick"));
+    await flush();
+    expect(mocks.command.mock.calls[0]?.[3]).toContain("Only for A");
+    await visitConversation("B");
+    await act(async () => finish());
+    await flush();
+    await reviewComments();
+    expect(testText(annotationTrays()[0])).toContain("Only for B");
+    await visitConversation("A");
+    expect(annotationTrays()).toHaveLength(outcome === "ack" ? 0 : 1);
     expect(mocks.command).toHaveBeenCalledTimes(1);
   },
 );

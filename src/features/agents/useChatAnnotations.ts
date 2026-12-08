@@ -1,10 +1,11 @@
 import { isDomElement } from "../../shared/lib/dom";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { RefObject } from "react";
 import { MAX_TEXT, matchesTarget, targetOf } from "../../../packages/pi-live-chat/protocol";
 import type { Snapshot, Target } from "../../../packages/pi-live-chat/protocol";
 import { annotationPrompt, readAnnotationSelection } from "./annotations";
 import type { Annotation, AnnotationSource } from "./annotations";
+import type { useChatDraft } from "./chatDrafts";
 
 type AnnotationAnchor = {
   source: AnnotationSource;
@@ -19,18 +20,21 @@ export type AnnotationEditor = Omit<AnnotationAnchor, "source"> & {
 };
 
 export function useChatAnnotations(
+  {
+    draft,
+    pendingAnnotations,
+  }: Pick<ReturnType<typeof useChatDraft>, "draft" | "pendingAnnotations">,
   snapshot: Snapshot | undefined,
   visible: boolean,
   transcript: RefObject<HTMLElement | null>,
   sending: boolean,
 ) {
-  const [entries, setEntries] = useState<Array<Annotation>>([]);
-  const [owner, setOwner] = useState<Target | null>(null);
+  const entries = pendingAnnotations?.entries ?? [];
+  const owner = pendingAnnotations?.owner ?? null;
   const [editor, setEditor] = useState<AnnotationEditor | null>(null);
   const [candidate, setCandidate] = useState<AnnotationSelection | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const nextId = useRef(0);
   const stale = Boolean(owner && entries.length && snapshot && !matchesTarget(snapshot, owner));
   const editorStale = Boolean(editor && (!snapshot || !matchesTarget(snapshot, editor.target)));
   const selection =
@@ -199,7 +203,7 @@ export function useChatAnnotations(
       return;
     }
     const content = {
-      id: editor.id ?? `annotation-${++nextId.current}`,
+      id: editor.id ?? draft.nextAnnotationId(),
       comment: editor.comment.trim(),
     };
     const entry: Annotation = editor.source ? { ...editor.source, ...content } : content;
@@ -212,8 +216,7 @@ export function useChatAnnotations(
       );
       return;
     }
-    setEntries(updated);
-    setOwner(editor.target);
+    draft.replaceAnnotations({ entries: updated, owner: editor.target });
     setNotice(editor.id ? "Comment updated." : "Comment added. Not sent yet.");
     close();
   }
@@ -235,17 +238,13 @@ export function useChatAnnotations(
     if (sending) {
       return;
     }
-    setEntries((current) => current.filter((entry) => entry.id !== id));
+    draft.removeAnnotations([id]);
     if (
       editor?.id === id ||
       (editor && !editor.source && entries.length === 1 && entries[0].id === id)
     ) {
       close();
     }
-  }
-  function acknowledge(ids: Array<string>) {
-    setEntries((current) => current.filter((entry) => !ids.includes(entry.id)));
-    setNotice("Comments forwarded to Pi.");
   }
   return {
     entries,
@@ -265,17 +264,16 @@ export function useChatAnnotations(
     save,
     edit,
     remove,
-    acknowledge,
+    announceForwarded: () => setNotice("Comments forwarded to Pi."),
     setComment: (comment: string) =>
       setEditor((current) => (current ? { ...current, comment } : null)),
     clear: () => {
       if (sending) {
         return;
       }
-      setEntries([]);
+      draft.replaceAnnotations(null);
       setCandidate(null);
       setEditor(null);
-      setOwner(null);
       setError("");
     },
   };

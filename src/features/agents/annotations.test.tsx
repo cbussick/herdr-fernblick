@@ -15,6 +15,7 @@ import type { Annotation } from "./annotations";
 import { useChatAnnotations } from "./useChatAnnotations";
 import type { ChatAnnotations } from "./useChatAnnotations";
 import { ChatMessageText } from "./ChatMessageText";
+import { useChatDraft } from "./chatDrafts";
 
 const entry = {
   id: "note-1",
@@ -174,10 +175,13 @@ describe("annotation draft ownership", () => {
   let sending = false;
   const transcript = createRef<HTMLElement>();
   const anchor = annotationAnchor;
+  let draft: ReturnType<typeof useChatDraft>["draft"];
   function Harness() {
-    const value = useChatAnnotations(snapshot, true, transcript, sending);
+    const chatDraft = useChatDraft(undefined, "");
+    const value = useChatAnnotations(chatDraft, snapshot, true, transcript, sending);
     useLayoutEffect(() => {
       api = value;
+      draft = chatDraft.draft;
     });
     return null;
   }
@@ -362,7 +366,7 @@ describe("annotation draft ownership", () => {
     });
     expect(api!.entries).toHaveLength(2);
     expect(api!.editor).toBe(null);
-    await act(async () => api.acknowledge([first]));
+    await act(async () => draft.removeAnnotations([first]));
     expect(api!.entries.map((value) => value.comment)).toEqual(["Second"]);
   });
 });

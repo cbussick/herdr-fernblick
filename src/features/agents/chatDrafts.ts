@@ -1,17 +1,25 @@
 import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import type { Target } from "../../../packages/pi-live-chat/protocol";
+import type { Annotation } from "./annotations";
 
 export type DraftAttachment = { file?: File; id?: string; previewUrl: string };
-type DraftState = { text: string; attachments: Array<DraftAttachment>; sending: boolean };
+type DraftState = {
+  text: string;
+  attachments: Array<DraftAttachment>;
+  pendingAnnotations: { owner: Target; entries: Array<Annotation> } | null;
+  sending: boolean;
+};
 
 // The send and every mounted editor observe the same draft, even if the user
 // leaves and returns before an ACK. No transcript, socket or component is kept alive.
 export class ChatDraft {
   private state: DraftState;
+  private nextAnnotation = 0;
   private listeners = new Set<() => void>();
   readonly uploadedIds = new WeakMap<File, string>();
 
   constructor(text: string) {
-    this.state = { text, attachments: [], sending: false };
+    this.state = { text, attachments: [], pendingAnnotations: null, sending: false };
   }
   snapshot = () => this.state;
   subscribe = (listener: () => void) => {
@@ -52,6 +60,19 @@ export class ChatDraft {
       this.setText("");
     }
     this.replaceAttachments(this.state.attachments.filter((item) => !sent.includes(item)));
+  }
+  nextAnnotationId() {
+    return `annotation-${++this.nextAnnotation}`;
+  }
+  replaceAnnotations(pendingAnnotations: DraftState["pendingAnnotations"]) {
+    this.update({ pendingAnnotations });
+  }
+  removeAnnotations(ids: Array<string>) {
+    const batch = this.state.pendingAnnotations;
+    if (batch) {
+      const entries = batch.entries.filter((entry) => !ids.includes(entry.id));
+      this.replaceAnnotations(entries.length ? { ...batch, entries } : null);
+    }
   }
   beginSend() {
     if (this.state.sending) {
@@ -94,8 +115,14 @@ export function useChatDraft(sessionId: string | undefined, initialText: string)
     if (book && id) {
       book.set(id, draft);
       return () => {
-        const { text, attachments, sending } = draft.snapshot();
-        if (!text && !attachments.length && !sending && book.get(id) === draft) {
+        const { text, attachments, pendingAnnotations, sending } = draft.snapshot();
+        if (
+          !text &&
+          !attachments.length &&
+          !pendingAnnotations &&
+          !sending &&
+          book.get(id) === draft
+        ) {
           book.delete(id);
         }
       };
