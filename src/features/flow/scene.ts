@@ -50,6 +50,36 @@ export function validateScene(input: unknown): ValidatedScene {
   }
   return { ...scene, elements };
 }
+export async function readBoardImage(file: File): Promise<string> {
+  if (!rasterMime.safeParse(file.type).success || file.size > 2 * 1024 * 1024) {
+    throw new Error("Choose a PNG, JPEG, WebP, or GIF up to 2 MiB.");
+  }
+
+  try {
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          resolve(reader.result);
+        } else {
+          reject(new Error("Expected an image data URL"));
+        }
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    if (!image.naturalWidth || !image.naturalHeight) {
+      throw new Error("Empty image");
+    }
+    return url;
+  } catch {
+    throw new Error("That image could not be loaded. Try another image.");
+  }
+}
+
 export async function verifySceneImages(scene: BoardScene): Promise<void> {
   await Promise.all(
     Object.values(scene.files).map(async (file) => {

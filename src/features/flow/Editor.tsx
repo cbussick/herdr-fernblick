@@ -5,6 +5,7 @@ import { ComponentContent, Icon } from "./Components";
 import { componentStyle, icons } from "./componentPresentation";
 import { catalogEntry, colors, validData } from "./model";
 import type { ComponentData } from "./model";
+import { readBoardImage } from "./scene";
 import { flowIcons } from "../../../packages/pi-live-chat/flowProtocol";
 import styles from "./Playground.module.css";
 
@@ -177,37 +178,16 @@ export function ComponentEditor({
     if (!file) {
       return;
     }
-    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type) || file.size > 2 * 1024 * 1024) {
-      setError("Choose a PNG, JPEG, WebP, or GIF smaller than 2 MiB.");
-      return;
-    }
     setLoading(true);
     setError("");
     try {
-      const url = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === "string") {
-            resolve(reader.result);
-          } else {
-            reject(new TypeError("Expected an image data URL"));
-          }
-        };
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-      await new Promise<void>((resolve, reject) => {
-        const image = new window.Image();
-        image.onload = () => resolve();
-        image.onerror = reject;
-        image.src = url;
-      });
+      const url = await readBoardImage(file);
       if (alive.current) {
         patch({ image: url });
       }
-    } catch {
+    } catch (error) {
       if (alive.current) {
-        setError("That image could not be loaded. Try another file.");
+        setError(error instanceof Error ? error.message : "Could not load image.");
       }
     } finally {
       if (alive.current) {

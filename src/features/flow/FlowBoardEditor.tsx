@@ -7,6 +7,7 @@ import {
   fromDiagram,
   exportFlowScene,
   importFlowScene,
+  readBoardImage,
   verifySceneImages,
   MAX_FLOW_BACKUP_BYTES,
   replacementScene,
@@ -24,6 +25,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ClipboardEvent } from "react";
 import {
   addEdge,
   applyEdgeChanges,
@@ -173,6 +175,15 @@ function Playground(props: BoardEditorProps) {
     touch();
   }
   const canvas = useRef<HTMLDivElement>(null);
+  const pasteRequest = useRef<symbol | null>(null);
+  const insertPastedImage = useRef<(image: string) => void>(() => {});
+  useLayoutEffect(
+    () => () => {
+      // Ignore a late read after switching, locking, or replacing the board.
+      pasteRequest.current = null;
+    },
+    [generation, locked],
+  );
   function focusEditor() {
     canvas.current
       ?.closest<HTMLElement>('[data-testid="flow-board-editor"]')
@@ -629,6 +640,95 @@ function Playground(props: BoardEditorProps) {
     );
     touch();
   }
+  useLayoutEffect(() => {
+    insertPastedImage.current = (image) => {
+      const bounds = canvas.current?.getBoundingClientRect();
+      if (
+        locked ||
+        modal ||
+        pointerIds.current.size ||
+        pending.current ||
+        appliedGeneration.current !== generation ||
+        !bounds?.width ||
+        !bounds.height
+      ) {
+        setMessage("Image not pasted. Focus the canvas and try again.");
+        return;
+      }
+
+      const width = 400;
+      const center = flow.screenToFlowPosition({
+        x: bounds.left + bounds.width / 2,
+        y: bounds.top + bounds.height / 2,
+      });
+      const node = makeNode("card", center.x - width / 2, center.y - 120, {
+        ...defaults("card"),
+        title: "Pasted image",
+        image,
+      });
+      node.style = { width };
+      node.selected = true;
+      const nextNodes = [...nodes.map(deselect), node];
+      const nextEdges = edges.map(deselect);
+      // Validate before touching the canvas or history, so a rejected asset leaves
+      // the board editable without an invalid card blocking subsequent saves.
+      const next = fromDiagram({ nodes: nextNodes, edges: nextEdges }, base.current);
+      history.record(base.current, next);
+      base.current = next;
+      setTool("select");
+      setNodes(nextNodes);
+      setEdges(nextEdges);
+      setMessage("");
+      callbacks.current.onChange(next);
+      callbacks.current.onError("");
+    };
+  });
+
+  function pasteImage(event: ClipboardEvent<HTMLDivElement>) {
+    if (
+      event.defaultPrevented ||
+      locked ||
+      modal ||
+      pointerIds.current.size ||
+      !isDomElement(event.target) ||
+      !event.currentTarget.contains(event.target) ||
+      event.target.closest(
+        "input, textarea, select, [contenteditable]:not([contenteditable=false])",
+      )
+    ) {
+      return;
+    }
+    const file = Array.from(event.clipboardData.files).find((item) =>
+      item.type.startsWith("image/"),
+    );
+    if (!file) {
+      return;
+    }
+    event.preventDefault();
+    if (pasteRequest.current) {
+      setMessage("Wait for the current image to finish loading, then try again.");
+      return;
+    }
+    const request = Symbol();
+    pasteRequest.current = request;
+    void (async () => {
+      try {
+        const image = await readBoardImage(file);
+        if (pasteRequest.current === request) {
+          insertPastedImage.current(image);
+        }
+      } catch (error) {
+        if (pasteRequest.current === request) {
+          setMessage(error instanceof Error ? error.message : "Could not paste image.");
+        }
+      } finally {
+        if (pasteRequest.current === request) {
+          pasteRequest.current = null;
+        }
+      }
+    })();
+  }
+
   function clearDrawing() {
     if (locked || replacementInFlight.current) {
       return;
@@ -783,7 +883,9 @@ function Playground(props: BoardEditorProps) {
     <div
       className={styles["app"]}
       data-testid="flow-board-editor"
-      tabIndex={-1}
+      tabIndex={0}
+      aria-label="Whiteboard canvas"
+      onPaste={pasteImage}
       onPointerUpCapture={(event) => {
         if (editing || picking) {
           pickerPointer.current =
@@ -1039,7 +1141,7 @@ function Playground(props: BoardEditorProps) {
                 <div className={styles["empty"]}>
                   <Icon name="layout" size={34} />
                   <h2>Your canvas is ready</h2>
-                  <p>Choose Add component to get started.</p>
+                  <p>Choose Add component or paste an image to get started.</p>
                 </div>
               )}
             </InkContext.Provider>

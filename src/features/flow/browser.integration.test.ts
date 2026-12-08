@@ -103,6 +103,53 @@ describe("isolated production editor and DOM renderer", { timeout: 30_000 }, () 
     expect(await cursor()).toBe("default");
   });
 
+  it("pastes a raster image as an undoable board asset without taking over text paste", async () => {
+    await loadEditor();
+    const editor = page.getByTestId("flow-board-editor");
+    const paste = (type: string, target = editor) =>
+      target.evaluate((element, type) => {
+        const clipboardData = new DataTransfer();
+        if (type === "text/plain") {
+          clipboardData.setData(type, "https://example.test/image.png");
+        } else {
+          const png = atob(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9l8AAAAASUVORK5CYII=",
+          );
+          clipboardData.items.add(
+            new File([Uint8Array.from(png, (c) => c.charCodeAt(0))], "clipboard", { type }),
+          );
+        }
+        return !element.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+        );
+      }, type);
+    await page.getByRole("button", { name: "Add a component", exact: true }).click();
+    const search = page.getByRole("textbox", { name: "Find a component" });
+    expect(await paste("image/png", search)).toBe(false);
+    await page.keyboard.press("Escape");
+    await editor.focus();
+    expect(await paste("text/plain")).toBe(false);
+    expect(await paste("image/svg+xml")).toBe(true);
+    await editor.getByText(/Choose a PNG/).waitFor();
+    expect(await page.evaluate(() => window.flowTest.changes)).toHaveLength(0);
+
+    expect(await paste("image/png")).toBe(true);
+    await page.waitForFunction(() => window.flowTest.changes.length === 1);
+    const scene = await page.evaluate(() => window.flowTest.changes[0]);
+    expect(scene.elements).toHaveLength(1);
+    const [card] = scene.elements;
+    const [asset] = Object.values(scene.files);
+    expect(card).toMatchObject({ kind: "card", props: { imageId: asset.id } });
+    expect(asset.mimeType).toBe("image/png");
+    await page.getByTestId(`component-${card.id}`).locator("img").waitFor();
+    await page.keyboard.press("Control+z");
+    await page.waitForFunction(() => window.flowTest.changes.at(-1)?.elements[0].isDeleted);
+    expect(await page.evaluate(() => window.flowTest.changes.at(-1)?.files)).toEqual({});
+    await page.keyboard.press("Control+Shift+z");
+    await page.waitForFunction(() => window.flowTest.changes.length === 3);
+    expect(await page.evaluate(() => window.flowTest.changes.at(-1)?.files)).toEqual(scene.files);
+  });
+
   it("restores the grid pixels at the marquee origin after release", async () => {
     await loadEditor();
     const x = 400,
