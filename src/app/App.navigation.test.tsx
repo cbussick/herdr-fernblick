@@ -14,6 +14,7 @@ import {
   createTab,
   exitAgentSession,
   getAgents,
+  getSavedChats,
   getSession,
   resumeChat,
 } from "../shared/api/apiClient";
@@ -28,6 +29,7 @@ import { ResumeChatDialog } from "../features/agents/ResumeChatDialog";
 vi.mock(import("../shared/api/apiClient"), async (original) => ({
   ...(await original()),
   getAgents: vi.fn(),
+  getSavedChats: vi.fn(),
   getSession: vi.fn(),
   resumeChat: vi.fn(),
   closeTab: vi.fn(),
@@ -903,6 +905,95 @@ it("audit: creating a shell uses its terminal URL immediately", async () => {
   );
   expect(renderer.root.findAllByProps({ "data-testid": "shell" })).toHaveLength(1);
   expect(router.state.location.pathname).toBe("/panes/w1%3Ap3/terminal");
+});
+
+const pastChat = {
+  id: "a".repeat(64),
+  sessionId: "s1",
+  title: "Saved A",
+  cwd: "/fixture",
+  preview: "",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  activePaneId: null,
+};
+
+async function openPastChat() {
+  vi.mocked(getSavedChats).mockResolvedValue({ chats: [pastChat] });
+  await start();
+  await click("Past sessions");
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+  });
+  await click(pastChat.title);
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+  });
+}
+
+it("opens a past session with a loading state and resumes it in the only workspace", async () => {
+  vi.mocked(getSession).mockResolvedValue({ agent: null, chat: pastChat });
+  let finish!: (value: Agent) => void;
+  vi.mocked(resumeChat).mockImplementationOnce(
+    () =>
+      new Promise<Agent>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await openPastChat();
+  expect(router.state.location.pathname).toBe("/sessions/s1/chat");
+  expect(renderer.root.findByProps({ "aria-busy": true }).props.role).toBe("status");
+  expect(JSON.stringify(renderer.toJSON())).toContain("Loading conversation…");
+  expect(JSON.stringify(renderer.toJSON())).not.toContain("This conversation is inactive");
+  expect(renderer.root.findAllByType(ResumeChatDialog)).toHaveLength(0);
+  expect(resumeChat).toHaveBeenCalledExactlyOnceWith({ id: pastChat.id, workspaceId: "w1" });
+
+  await act(async () => {
+    finish(agent);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+  });
+  expect(chat()[0].props["data-pane"]).toBe(agent.pane_id);
+});
+
+it("opens an already-running past session without relaunching it", async () => {
+  vi.mocked(getSession).mockResolvedValue({ agent, chat: pastChat });
+  await openPastChat();
+  expect(router.state.location.pathname).toBe("/sessions/s1/chat");
+  expect(chat()[0].props["data-pane"]).toBe(agent.pane_id);
+  expect(resumeChat).not.toHaveBeenCalled();
+});
+
+it("does not launch a past session when its link is ambiguous", async () => {
+  vi.mocked(getSession).mockRejectedValue(new Error("More than one session file has this ID"));
+  await openPastChat();
+  expect(JSON.stringify(renderer.toJSON())).toContain("More than one session file has this ID");
+  expect(resumeChat).not.toHaveBeenCalled();
+});
+
+it("asks for a workspace when there is no unique choice", async () => {
+  const dashboard = await getAgents();
+  client.setQueryData(["agents"], {
+    ...dashboard,
+    workspaces: [...dashboard.workspaces, { workspace_id: "w2", label: "Other" }],
+  });
+  vi.mocked(getSession).mockResolvedValue({ agent: null, chat: pastChat });
+  await openPastChat();
+  expect(renderer.root.findByType(ResumeChatDialog)).toBeDefined();
+  expect(resumeChat).not.toHaveBeenCalled();
+});
+
+it("shows a failed past session launch without retrying it", async () => {
+  vi.mocked(getSession).mockResolvedValue({ agent: null, chat: pastChat });
+  vi.mocked(resumeChat).mockRejectedValueOnce(new Error("Project directory unavailable"));
+  await openPastChat();
+  expect(JSON.stringify(renderer.toJSON())).toContain("Project directory unavailable");
+  expect(JSON.stringify(renderer.toJSON())).not.toContain("Loading conversation…");
+  expect(resumeChat).toHaveBeenCalledOnce();
 });
 
 it("audit: a late direct-link resume cannot overwrite a different session", async () => {

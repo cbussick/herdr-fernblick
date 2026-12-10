@@ -1,8 +1,8 @@
 import appStyles from "./App.module.css";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { ResumeChatDialog } from "../features/agents/ResumeChatDialog";
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Agent, ShellTab, Workspace } from "../shared/api/contracts";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Agent, SavedChat, ShellTab, Workspace } from "../shared/api/contracts";
 import { getAgents, getSession, resumeChat } from "../shared/api/apiClient";
 import { AgentList } from "../features/agents/AgentList";
 import { PaneConsole } from "../features/agents/PaneConsole";
@@ -57,9 +57,7 @@ export function App({
   });
   const selectedPaneId =
     navigation.paneId ?? sessionQuery.data?.agent?.pane_id ?? retainedAgent?.pane_id ?? null;
-  const [resumeOpen, setResumeOpen] = useState(false);
-  const [resumeError, setResumeError] = useState("");
-  const [resuming, setResuming] = useState(false);
+  const [resumeDialogSession, setResumeDialogSession] = useState<string | null>(null);
   const [createDialog, setCreateDialog] = useState<{
     workspaceId?: string;
     navigationVersion: number;
@@ -94,6 +92,42 @@ export function App({
   );
   const tabs = agentsQuery.data?.tabs ?? [];
   const workspaces = agentsQuery.data?.workspaces ?? [];
+  const openPastSession = useMutation({
+    retry: false,
+    mutationFn: async ({
+      id,
+      workspaceId,
+      resolvedChat,
+    }: {
+      id: string;
+      workspaceId?: string;
+      resolvedChat?: SavedChat;
+    }) => {
+      const queryKey = ["session", id];
+      // A click in history must resolve the link first: it may already be live,
+      // or more than one file may claim the same session ID.
+      const { agent, chat } = resolvedChat
+        ? { agent: null, chat: resolvedChat }
+        : await queryClient.fetchQuery({ queryKey, queryFn: () => getSession(id), staleTime: 0 });
+      if (agent || !chat || !workspaceId) {
+        return { chooseWorkspace: Boolean(!agent && chat) };
+      }
+      const resumed = await resumeChat({ id: chat.id, workspaceId });
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, { chat, agent: resumed });
+      void queryClient.invalidateQueries({ queryKey: ["saved-chats"] });
+      void queryClient.invalidateQueries({ queryKey: ["agents"] });
+      return { chooseWorkspace: false };
+    },
+  });
+  const openingThisSession = Boolean(sessionId && openPastSession.variables?.id === sessionId);
+  const openingPast = openingThisSession && openPastSession.isPending;
+  const chooseWorkspace =
+    openingThisSession && openPastSession.data?.chooseWorkspace && !sessionQuery.data?.agent;
+  const pastOpenError = openingThisSession ? openPastSession.error : null;
+  const loadingSession = Boolean(
+    sessionId && (openingPast || (!pastOpenError && sessionQuery.isPending)),
+  );
   const dashboardAgent = agents.find((agent) => agent.pane_id === selectedPaneId);
   const selectedTab = sessionId
     ? null
@@ -326,9 +360,21 @@ export function App({
             docked={!singlePane}
             navigationKey={locationKey}
             onOpenSettings={() => setSettingsOpen(true)}
-            onOpenSession={(id) => {
-              navigation.selectSession(id, "chat", location.pathname !== "/");
-            }}
+            onOpenSession={
+              routeNavigation
+                ? (id) => {
+                    if (openPastSession.isPending && openPastSession.variables.id === id) {
+                      return;
+                    }
+                    setResumeDialogSession(null);
+                    openPastSession.mutate({
+                      id,
+                      workspaceId: workspaces.length === 1 ? workspaces[0].workspace_id : undefined,
+                    });
+                    navigation.selectSession(id, "chat", location.pathname !== "/");
+                  }
+                : undefined
+            }
             agents={agents}
             connected={!agentsQuery.isError && !agentsQuery.isPaused}
             tabs={tabs}
@@ -404,53 +450,55 @@ export function App({
                 <section
                   className={appStyles["conversation-state"]}
                   aria-labelledby="conversation-state-title"
+                  role={loadingSession ? "status" : undefined}
+                  aria-busy={loadingSession || undefined}
                 >
                   <StateIcon
                     kind={
-                      sessionId && sessionQuery.isPending
+                      loadingSession
                         ? "loading"
-                        : sessionQuery.isError || !sessionQuery.data?.chat
+                        : pastOpenError || sessionQuery.isError || !sessionQuery.data?.chat
                           ? "unavailable"
                           : "empty"
                     }
-                    spinning={Boolean(sessionId && sessionQuery.isPending)}
+                    spinning={loadingSession}
                   />
                   <h2 id="conversation-state-title">
-                    {sessionId && sessionQuery.isPending
+                    {loadingSession
                       ? "Loading conversation…"
-                      : sessionQuery.isError
+                      : pastOpenError || sessionQuery.isError
                         ? "Cannot open conversation"
                         : sessionQuery.data?.chat
                           ? "This conversation is inactive"
                           : "Conversation or pane unavailable"}
                   </h2>
                   <p>
-                    {sessionQuery.error?.message ??
-                      (sessionId && sessionQuery.isPending
-                        ? "Looking for your conversation…"
-                        : sessionQuery.data?.chat
-                          ? sessionQuery.data.chat.title
-                          : "It may have closed or been removed.")}
+                    {loadingSession
+                      ? (sessionQuery.data?.chat?.title ?? "Looking for your conversation…")
+                      : (pastOpenError?.message ??
+                        sessionQuery.error?.message ??
+                        sessionQuery.data?.chat?.title ??
+                        "It may have closed or been removed.")}
                   </p>
-                  {sessionQuery.data?.chat && (
+                  {!loadingSession && sessionQuery.data?.chat && (
                     <p className={appStyles["conversation-state__hint"]}>
                       Resume to continue where you left off.
                     </p>
                   )}
                   <div className={appStyles["conversation-state__actions"]}>
-                    {sessionQuery.isError && (
-                      <Button type="button" onClick={() => void sessionQuery.refetch()}>
-                        Try again
-                      </Button>
-                    )}
-                    {sessionQuery.data?.chat && (
+                    {!loadingSession && sessionQuery.isError && (
                       <Button
                         type="button"
                         onClick={() => {
-                          setResumeError("");
-                          setResumeOpen(true);
+                          openPastSession.reset();
+                          void sessionQuery.refetch();
                         }}
                       >
+                        Try again
+                      </Button>
+                    )}
+                    {!loadingSession && !sessionQuery.isError && sessionQuery.data?.chat && (
+                      <Button type="button" onClick={() => setResumeDialogSession(sessionId)}>
                         Resume conversation
                       </Button>
                     )}
@@ -475,32 +523,26 @@ export function App({
         </div>
       )}
 
-      {resumeOpen && resumableChat && (
-        <ResumeChatDialog
-          chat={resumableChat}
-          workspaces={workspaces}
-          pending={resuming}
-          error={resumeError || undefined}
-          onClose={() => setResumeOpen(false)}
-          onConfirm={(workspaceId) => {
-            void (async () => {
-              setResuming(true);
-              try {
-                const agent = await resumeChat({ id: resumableChat.id, workspaceId });
-                queryClient.setQueryData(["session", sessionId], { ...sessionQuery.data, agent });
-                setResumeOpen(false);
-                void agentsQuery.refetch();
-              } catch (error) {
-                setResumeError(
-                  error instanceof Error ? error.message : "Could not resume conversation.",
-                );
-              } finally {
-                setResuming(false);
-              }
-            })();
-          }}
-        />
-      )}
+      {sessionId &&
+        !selectedAgent &&
+        !loadingSession &&
+        !sessionQuery.isError &&
+        resumableChat &&
+        (resumeDialogSession === sessionId || chooseWorkspace) && (
+          <ResumeChatDialog
+            chat={resumableChat}
+            workspaces={workspaces}
+            pending={false}
+            onClose={() => {
+              setResumeDialogSession(null);
+              openPastSession.reset();
+            }}
+            onConfirm={(workspaceId) => {
+              setResumeDialogSession(null);
+              openPastSession.mutate({ id: sessionId, workspaceId, resolvedChat: resumableChat });
+            }}
+          />
+        )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       {createDialog && (
         <NewAgentDialog

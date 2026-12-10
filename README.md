@@ -321,9 +321,9 @@ Chat and whiteboard links use Pi's conversation ID:
 `/sessions/<sessionId>/chat` and `/sessions/<sessionId>/whiteboard`.
 The same links work while a conversation is running or inactive on this Fernblick
 instance. Inactive links show a Resume option; they do not launch Pi automatically
-or display an archived transcript/board editor. Click a past session's title to
-open its link. Terminal links use `/panes/<paneId>/terminal`; the chat's terminal
-view is also available at `/sessions/<sessionId>/terminal`.
+or display an archived transcript/board editor. Terminal links use
+`/panes/<paneId>/terminal`; the chat's terminal view is also available at
+`/sessions/<sessionId>/terminal`.
 Old whiteboard query-string links continue to work. Manually copied session files
 with the same Pi ID are reported as ambiguous rather than opening an arbitrary copy.
 
@@ -335,9 +335,12 @@ the enclosing message entry's timestamp if needed. System messages, tool-only ac
 and extension metadata don't count. Without a dated conversation, Fernblick uses the
 session creation timestamp, or the Unix epoch (`1970-01-01T00:00:00Z`) as a fixed
 placeholder for undated legacy sessions. Equal timestamps are ordered by saved-session ID.
-Find open conversations in **Agents** or **Workspaces**. Click a
-session's **Resume** button, choose a workspace in the dialog, then confirm **Resume**
-to start Pi in a new tab in the original project directory,
+Find open conversations in **Agents** or **Workspaces**. Click a past session's
+title to open its chat. If it is closed and there is only one workspace, Fernblick
+resumes it there and shows a loading indicator while Pi starts. If there is no
+workspace or more than one, Fernblick asks where to resume it. You can also use
+the session's **Resume** button to choose a workspace before opening the chat.
+Resuming starts Pi in a new tab in the original project directory,
 with the original session and conversation context. **Create new workspace** is
 always available in this dialog, with the session's original directory and a suggested
 name prefilled. Creating one returns to the same session with the new workspace
