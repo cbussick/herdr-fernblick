@@ -83,6 +83,21 @@ export function AnnotationSelectionAction({
   );
 }
 
+function measureTray(tray: HTMLElement | null) {
+  const parent = tray?.parentElement;
+  if (!tray || !parent) {
+    return;
+  }
+  const observer = new ResizeObserver(([entry]) => {
+    parent.style.setProperty("--annotation-tray-height", `${entry.borderBoxSize[0].blockSize}px`);
+  });
+  observer.observe(tray, { box: "border-box" });
+  return () => {
+    observer.disconnect();
+    parent.style.removeProperty("--annotation-tray-height");
+  };
+}
+
 export function AnnotationTray({
   annotations,
   canSend,
@@ -122,7 +137,13 @@ export function AnnotationTray({
   }
   const count = annotations.entries.length;
   return (
-    <section className={styles.tray} aria-label="Pending annotations" aria-busy={sending}>
+    <section
+      ref={measureTray}
+      className={styles.tray}
+      data-ui="annotation-tray"
+      aria-label="Pending annotations"
+      aria-busy={sending}
+    >
       <div className={styles["tray-surface"]}>
         <div className={styles["tray-header"]}>
           <button

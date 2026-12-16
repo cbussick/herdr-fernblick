@@ -845,6 +845,23 @@
   }
 }
 
+.console:has(> [data-ui="annotation-tray"]) {
+  container: chat / inline-size;
+}
+
+/* On wide panes let messages scroll beside the review, but keep the last
+   message and keyboard focus clear of the floating panel. */
+@container chat (width > 50rem) {
+  .console > [data-ui="annotation-tray"] {
+    margin-top: calc(-1 * var(--annotation-tray-height, 0px));
+  }
+
+  .output-panel--chat > .chat-transcript {
+    padding-bottom: calc(var(--space-4) + var(--annotation-tray-height, 0px));
+    scroll-padding-bottom: var(--annotation-tray-height, auto);
+  }
+}
+
 /* In the file workbench the chat is narrower than the browser window. */
 @container conversation (54rem <= width < 82rem) {
   .console-header {

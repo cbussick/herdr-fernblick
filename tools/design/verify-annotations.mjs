@@ -1096,6 +1096,25 @@ for (const engine of [chromium, webkit]) {
       await activate(tray.getByRole("button", { name: /Edit text of comment 1:/ }));
       await save("Keep the status visible on every screen.");
       await page.screenshot({ path: `${out}/${engine.name()}-${viewport.width}-tray.png` });
+      if (viewport.width >= 1194) {
+        const transcript = page.getByTestId("chat-transcript");
+        const bounds = await tray.boundingBox();
+        const middle = bounds.y + bounds.height / 2;
+        for (const x of [bounds.x + 8, bounds.x + bounds.width - 8]) {
+          assert.ok(
+            await transcript.evaluate(
+              (chat, point) => chat.contains(document.elementFromPoint(point.x, point.y)),
+              { x, y: middle },
+            ),
+            "chat remains interactive beside the review",
+          );
+        }
+        await transcript.evaluate((chat) => {
+          chat.scrollTop = chat.scrollHeight;
+        });
+        const last = await transcript.locator("article").last().boundingBox();
+        assert.ok(last.y + last.height <= bounds.y, "the last message clears the review");
+      }
       await assertLayout();
       assert.equal(sends.length, 0, "saving comments never sends a prompt");
       await update({ busy: true });

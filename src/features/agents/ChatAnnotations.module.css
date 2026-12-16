@@ -38,6 +38,8 @@
 }
 
 .tray {
+  position: relative;
+  pointer-events: none;
   width: 100%;
   max-width: 50rem;
   min-height: 0;
@@ -47,7 +49,9 @@
 }
 
 .tray-surface {
+  pointer-events: auto;
   overflow: hidden;
+  box-shadow: 0 0.25rem 1rem rgb(23 55 79 / 10%);
   background: var(--color-surface);
   border: 1px solid var(--annotation-border);
   border-radius: var(--radius-md);
