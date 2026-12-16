@@ -124,6 +124,9 @@ try {
         const structured = await transcript.locator('[data-message-id="structured"]').boundingBox();
         const user = await transcript.locator('[data-message-id="user"]').boundingBox();
         const viewport = await transcript.boundingBox();
+        const header = await page.getByTestId("console-header").boundingBox();
+        assert(Math.abs(viewport.y - header.y - header.height) <= 1, "Gap below chat header");
+        assert(Math.abs(composer.y - viewport.y - viewport.height) <= 1, "Gap above composer");
         assert(composer.width <= 1101, `Composer exceeds maximum: ${composer.width}`);
         assert(tool.width <= 1101, `Tool exceeds maximum: ${tool.width}`);
         assert(structured.width <= 1101, `Code exceeds maximum: ${structured.width}`);

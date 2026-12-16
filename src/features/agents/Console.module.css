@@ -218,10 +218,12 @@
   overflow-wrap: anywhere;
 }
 
-.output-panel--chat {
-  margin-bottom: var(--space-1);
+/* Keep vertical breathing room inside the scrollport, not around it. */
+.output-panel.output-panel--chat {
+  margin-block: 0;
   background: transparent;
   border: 0;
+  border-radius: 0;
 }
 
 .chat-transcript {
@@ -613,6 +615,7 @@
 
 .composer-dock .prompt-composer {
   max-width: calc(var(--chat-content-max-width) + 2 * var(--chat-composer-padding));
+  padding-top: 0;
 
   /* Give the toolbar room before spending width on desktop gutters in a split chat. */
   padding-inline: clamp(var(--space-1), calc((100% - 18.5rem) / 2), var(--chat-composer-padding));
@@ -647,6 +650,10 @@
 .prompt-composer__surface:focus-within {
   border-color: var(--color-accent);
   outline: 2px solid var(--color-accent-soft);
+}
+
+.composer-dock .prompt-composer__surface:focus-within {
+  outline-offset: -3px;
 }
 
 .prompt-composer__row {
@@ -799,12 +806,6 @@
 
   .output-panel {
     margin: var(--space-3);
-  }
-
-  .output-panel--chat {
-    /* Keep the native transcript scrollbar clear of the wrapper's clip. */
-    margin-bottom: var(--space-1);
-    border-radius: 0;
   }
 
   .prompt-composer {
