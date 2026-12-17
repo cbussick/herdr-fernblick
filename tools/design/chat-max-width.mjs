@@ -126,7 +126,19 @@ try {
         const viewport = await transcript.boundingBox();
         const header = await page.getByTestId("console-header").boundingBox();
         assert(Math.abs(viewport.y - header.y - header.height) <= 1, "Gap below chat header");
-        assert(Math.abs(composer.y - viewport.y - viewport.height) <= 1, "Gap above composer");
+        const radius = await surface.evaluate((el) =>
+          Number.parseFloat(getComputedStyle(el).borderTopLeftRadius),
+        );
+        assert(radius > 0 && Math.abs(viewport.y + viewport.height - composer.y - radius) <= 1);
+        for (const x of [composer.x + 1, composer.x + composer.width - 1]) {
+          assert(
+            await transcript.evaluate(
+              (chat, point) => chat.contains(document.elementFromPoint(point.x, point.y)),
+              { x, y: composer.y + 1 },
+            ),
+            "Chat must remain scrollable through both rounded corners",
+          );
+        }
         assert(composer.width <= 1101, `Composer exceeds maximum: ${composer.width}`);
         assert(tool.width <= 1101, `Tool exceeds maximum: ${tool.width}`);
         assert(structured.width <= 1101, `Code exceeds maximum: ${structured.width}`);
@@ -182,6 +194,8 @@ try {
           const node = document.querySelector('[data-testid="chat-transcript"]');
           return node && node.scrollHeight - node.clientHeight - node.scrollTop <= 1;
         });
+        const activity = await page.getByTestId("chat-activity").boundingBox();
+        assert(activity.y + activity.height <= composer.y, "Composer hides the end of the chat");
         if (width < 1000) {
           const corners = await transcript.evaluate((node) => ({
             overflowing: node.scrollHeight > node.clientHeight,
