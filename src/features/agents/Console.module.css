@@ -258,6 +258,10 @@
   scrollbar-gutter: stable both-edges;
 }
 
+.chat-transcript:focus-visible {
+  outline: none;
+}
+
 .chat-transcript[data-empty] {
   display: flex;
   flex-direction: column;
