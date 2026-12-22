@@ -555,6 +555,10 @@ export class HerdrService {
     await this.client.request("tab.rename", { tab_id: tabId, label }, tabInfoResultSchema);
   }
 
+  async closePane(paneId: string) {
+    await this.client.request("pane.close", { pane_id: paneId }, okResultSchema);
+  }
+
   async closeTab(tabId: string) {
     await this.client.request("tab.close", { tab_id: tabId }, okResultSchema);
   }

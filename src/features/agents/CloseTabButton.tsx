@@ -2,15 +2,11 @@ import dialogStyles from "./Dialogs.module.css";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  closeTab,
-  exitAgentSession,
-  renameAgent,
-  renameTab,
-  restartAgent,
-} from "../../shared/api/apiClient";
+import { exitAgentSession, renameAgent, renameTab, restartAgent } from "../../shared/api/apiClient";
 import type { AgentStatus } from "../../shared/api/contracts";
-import { PencilIcon, RestartIcon, TerminalIcon, TrashIcon } from "../../shared/ui/Icons";
+import { PencilIcon, RestartIcon, TerminalIcon } from "../../shared/ui/Icons";
+import { CloseActions, CloseConfirmation } from "./CloseActions";
+import type { CloseScope } from "./CloseActions";
 
 interface CloseTabButtonProps {
   agentRunning: boolean;
@@ -22,6 +18,7 @@ interface CloseTabButtonProps {
   onShowThinkingChange?: (show: boolean) => void;
   showThinking?: boolean;
   supportsPi?: boolean;
+  paneId: string;
   tabId: string;
 }
 const agentNamePattern = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -35,6 +32,7 @@ export function CloseTabButton({
   onShowThinkingChange,
   showThinking = true,
   supportsPi = true,
+  paneId,
   tabId,
 }: CloseTabButtonProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -42,7 +40,7 @@ export function CloseTabButton({
   const [tabLabel, setTabLabel] = useState(label);
   const [nextAgentName, setNextAgentName] = useState(agentName ?? "");
   const [nextShowThinking, setNextShowThinking] = useState(showThinking);
-  const [confirmation, setConfirmation] = useState<"delete" | "restart" | "exit" | null>(null);
+  const [confirmation, setConfirmation] = useState<CloseScope | "restart" | "exit" | null>(null);
   const saveMutation = useMutation({
     mutationFn: async () => {
       const updates: Array<Promise<void>> = [];
@@ -88,13 +86,6 @@ export function CloseTabButton({
       void queryClient.invalidateQueries({ queryKey: ["saved-chats"] });
     },
   });
-  const closeMutation = useMutation({
-    mutationFn: () => closeTab(tabId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["agents"] });
-      onClosed();
-    },
-  });
   function open() {
     setTabLabel(label);
     setNextAgentName(agentName ?? "");
@@ -103,7 +94,6 @@ export function CloseTabButton({
     saveMutation.reset();
     restartMutation.reset();
     exitMutation.reset();
-    closeMutation.reset();
     dialogRef.current?.showModal();
   }
   function save(event: FormEvent) {
@@ -134,41 +124,18 @@ export function CloseTabButton({
           saveMutation.reset();
           restartMutation.reset();
           exitMutation.reset();
-          closeMutation.reset();
         }}
       >
-        {confirmation === "delete" ? (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              closeMutation.mutate();
-            }}
-          >
-            <div
-              className={
-                dialogStyles["edit-tab-dialog__icon"] +
-                " " +
-                dialogStyles["edit-tab-dialog__icon--danger"]
-              }
-            >
-              <TrashIcon />
-            </div>
-            <h2>Close “{label}”?</h2>
-            <p>Every pane in this tab will close, including all running agents and terminals.</p>
-            {closeMutation.isError ? <p role="alert">{closeMutation.error.message}</p> : null}
-            <div className={dialogStyles["edit-tab-dialog__actions"]}>
-              <button type="button" onClick={() => setConfirmation(null)}>
-                Back
-              </button>
-              <button
-                type="submit"
-                className={dialogStyles["edit-tab-dialog__danger"]}
-                disabled={closeMutation.isPending}
-              >
-                {closeMutation.isPending ? "Closing…" : "Close tab"}
-              </button>
-            </div>
-          </form>
+        {confirmation === "pane" || confirmation === "tab" ? (
+          <CloseConfirmation
+            scope={confirmation}
+            paneId={paneId}
+            tabId={tabId}
+            label={label}
+            agentName={agentName}
+            onCancel={() => setConfirmation(null)}
+            onClosed={onClosed}
+          />
         ) : confirmation === "restart" || confirmation === "exit" ? (
           <form
             onSubmit={(event) => {
@@ -283,14 +250,7 @@ export function CloseTabButton({
                 Exit agent session
               </button>
             ) : null}
-            <button
-              type="button"
-              className={dialogStyles["edit-remove-button"]}
-              onClick={() => setConfirmation("delete")}
-            >
-              <TrashIcon />
-              Close this tab
-            </button>
+            <CloseActions onSelect={setConfirmation} />
             <hr className={dialogStyles["edit-dialog-divider"]} />
             <div className={dialogStyles["edit-tab-dialog__actions"]}>
               <button type="button" onClick={() => dialogRef.current?.close()}>

@@ -29,8 +29,9 @@ just one agent or shell. Workspace summaries count agents and shells, not tabs. 
 shells appear too, including beside agents in the same tab. Search matches
 workspace names, tab titles and agent names. The flat **Agents** view keeps
 workspace/tab context below each agent's name. Long-press or right-click a row
-to edit its agent name or the shared tab name; **Close tab** ends every pane in
-that tab, not just the selected agent.
+to edit its agent name or the shared tab name. **Close pane** ends only the
+selected terminal and its processes. **Close tab** ends every pane in that tab.
+Both actions are also available from the pencil button in the console.
 
 Drag a workspace's six-dot handle to reorder it. Handles appear on hover/focus
 on desktop and stay visible on touch screens; the rest of the header still

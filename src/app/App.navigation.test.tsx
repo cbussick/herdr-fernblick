@@ -81,6 +81,7 @@ vi.mock("../features/agents/AgentConsole", () => ({
           Terminal before live snapshot
         </button>
         <CloseTabButton
+          paneId={agent.pane_id}
           agentRunning
           label={agent.pane_id}
           tabId={agent.tab_id}

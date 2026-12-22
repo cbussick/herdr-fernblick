@@ -5,11 +5,13 @@ import type { ReactTestRenderer } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CloseTabButton } from "./CloseTabButton";
-import { exitAgentSession } from "../../shared/api/apiClient";
+import { closePane, closeTab, exitAgentSession } from "../../shared/api/apiClient";
 import type { AgentStatus } from "../../shared/api/contracts";
 
 vi.mock(import("../../shared/api/apiClient"), async (importOriginal) => ({
   ...(await importOriginal()),
+  closePane: vi.fn(),
+  closeTab: vi.fn(),
   exitAgentSession: vi.fn(),
 }));
 let renderer: ReactTestRenderer;
@@ -23,8 +25,9 @@ async function mount(status: AgentStatus = "idle", agentRunning = true) {
     renderer = create(
       <QueryClientProvider client={client}>
         <CloseTabButton
+          paneId="w1:p1"
           agentRunning={agentRunning}
-          agentTarget="w1:p1"
+          agentTarget="named-agent"
           agentStatus={status}
           tabId="w1:t1"
           label="My agent"
@@ -68,7 +71,7 @@ it("confirms exit, keeps the tab selected, and refreshes agents and past session
     "terminal tab will stay open under Shell tabs",
   );
   await confirm();
-  expect(exitAgentSession).toHaveBeenCalledExactlyOnceWith("w1:p1");
+  expect(exitAgentSession).toHaveBeenCalledExactlyOnceWith("named-agent");
   expect(nativeDialog.close).toHaveBeenCalledOnce();
   expect(onClosed).not.toHaveBeenCalled();
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["agents"] });
@@ -86,6 +89,19 @@ it("shows refusal without closing or automatically retrying", async () => {
   expect(nativeDialog.close).not.toHaveBeenCalled();
   expect(onClosed).not.toHaveBeenCalled();
 });
+it.each([true, false])(
+  "confirms pane close by ID without closing sibling panes (agent: %s)",
+  async (agentRunning) => {
+    await mount("idle", agentRunning);
+    await act(async () => dispatchTestEvent(button("Close this pane"), "onClick"));
+    expect(closePane).not.toHaveBeenCalled();
+    expect(renderer.root.findByType("h2").children).toEqual(["Close pane w1:p1?"]);
+    await confirm();
+    expect(closePane).toHaveBeenCalledExactlyOnceWith("w1:p1");
+    expect(closeTab).not.toHaveBeenCalled();
+    expect(onClosed).toHaveBeenCalledOnce();
+  },
+);
 it("disables exit while working", async () => {
   await mount("working");
   expect(button("Exit agent session").props.disabled).toBe(true);

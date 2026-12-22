@@ -53,6 +53,7 @@ function PaneRow({
   status,
   selected,
   tabId,
+  paneId,
   agentName,
   agentTarget,
   onClick,
@@ -64,12 +65,14 @@ function PaneRow({
   status?: AgentStatus;
   selected?: boolean;
   tabId: string;
+  paneId: string;
   agentName?: string | null;
   agentTarget?: string;
   onClick: () => void;
 }) {
   return (
     <PaneContextActions
+      paneId={paneId}
       tabId={tabId}
       label={tabLabel}
       agentRunning={kind === "agent"}
@@ -141,6 +144,7 @@ function WorkspaceTab({
       {agents.map((agent) => (
         <PaneRow
           key={agent.pane_id}
+          paneId={agent.pane_id}
           title={getAgentLabel(agent)}
           tabLabel={tab.label}
           kind="agent"
@@ -155,6 +159,7 @@ function WorkspaceTab({
       {shells.map((shell) => (
         <PaneRow
           key={shell.pane_id}
+          paneId={shell.pane_id}
           title={tab.shells.length > 1 ? `Shell ${shell.pane_id}` : "Shell terminal"}
           tabLabel={tab.label}
           kind="shell"
@@ -352,6 +357,7 @@ export function FlatAgentList({
         visible.map((agent) => (
           <PaneRow
             key={agent.pane_id}
+            paneId={agent.pane_id}
             title={getAgentLabel(agent)}
             subtitle={`${agent.workspace_label ?? agent.workspace_id} · Tab: ${getAgentTabLabel(agent)}`}
             tabLabel={getAgentTabLabel(agent)}

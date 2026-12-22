@@ -190,7 +190,7 @@ function getAgentRoute(pathname: string) {
 }
 
 function getPaneRoute(pathname: string) {
-  const match = pathname.match(/^\/api\/panes\/([^/]+)\/(output|input|keys)$/);
+  const match = pathname.match(/^\/api\/panes\/([^/]+)(?:\/(output|input|keys))?$/);
   if (!match) {
     return null;
   }
@@ -400,6 +400,12 @@ async function handleApi(
   }
 
   const paneRoute = getPaneRoute(url.pathname);
+  if (paneRoute && request.method === "DELETE" && !paneRoute.action) {
+    requireSameOrigin(request);
+    await service.closePane(paneRoute.paneId);
+    sendJson(response, 200, { ok: true });
+    return true;
+  }
   if (paneRoute && request.method === "GET" && paneRoute.action === "output") {
     const lines = linesSchema.parse(url.searchParams.get("lines") ?? undefined);
     const source = terminalReadSourceSchema.parse(url.searchParams.get("source") ?? "visible");

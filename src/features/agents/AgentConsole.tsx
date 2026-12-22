@@ -572,6 +572,7 @@ function PiAgentConsole({
   }
   const editTab = (
     <CloseTabButton
+      paneId={agent.pane_id}
       agentRunning
       agentName={agent.name}
       agentTarget={target}

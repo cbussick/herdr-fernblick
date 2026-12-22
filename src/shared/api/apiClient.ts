@@ -252,6 +252,10 @@ export async function renameTab(tabId: string, label: string) {
   });
 }
 
+export async function closePane(paneId: string) {
+  await request(`/api/panes/${encodeURIComponent(paneId)}`, { method: "DELETE" });
+}
+
 export async function closeTab(tabId: string) {
   await request(`/api/tabs/${encodeURIComponent(tabId)}`, { method: "DELETE" });
 }

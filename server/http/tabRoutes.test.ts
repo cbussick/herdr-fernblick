@@ -16,11 +16,18 @@ let httpServer: HttpServer;
 let base: string;
 let label: string;
 let rejectRename: boolean;
-const requestSchema = z.object({
-  id: z.string(),
-  method: z.literal("tab.rename"),
-  params: z.object({ tab_id: z.string(), label: z.string() }),
-});
+const requestSchema = z.discriminatedUnion("method", [
+  z.object({
+    id: z.string(),
+    method: z.literal("tab.rename"),
+    params: z.object({ tab_id: z.string(), label: z.string() }),
+  }),
+  z.object({
+    id: z.string(),
+    method: z.literal("pane.close"),
+    params: z.object({ pane_id: z.string() }).strict(),
+  }),
+]);
 const requests: Array<Pick<z.infer<typeof requestSchema>, "method" | "params">> = [];
 
 beforeEach(async () => {
@@ -34,6 +41,10 @@ beforeEach(async () => {
     socket.once("data", (data) => {
       const request = requestSchema.parse(JSON.parse(String(data).trim()));
       requests.push({ method: request.method, params: request.params });
+      if (request.method === "pane.close") {
+        socket.end(`${JSON.stringify({ id: request.id, result: { type: "ok" } })}\n`);
+        return;
+      }
       if (rejectRename) {
         socket.end(
           `${JSON.stringify({ id: request.id, error: { code: "tab_not_found", message: "Tab not found" } })}\n`,
@@ -73,6 +84,17 @@ afterEach(async () => {
     socketServer.close(() => done());
   });
   await rm(directory, { recursive: true, force: true });
+});
+
+it("only closes the requested pane and requires same origin", async () => {
+  const url = `${base}/api/panes/w1%3Ap2`;
+  expect(
+    (await fetch(url, { method: "DELETE", headers: { Origin: "https://other.example" } })).status,
+  ).toBe(403);
+  expect(requests).toEqual([]);
+  const response = await fetch(url, { method: "DELETE", headers: { Origin: base } });
+  expect(response.status).toBe(200);
+  expect(requests).toEqual([{ method: "pane.close", params: { pane_id: "w1:p2" } }]);
 });
 
 function rename() {

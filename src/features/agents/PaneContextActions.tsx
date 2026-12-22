@@ -3,12 +3,14 @@ import overviewStyles from "./agentOverview.module.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, MouseEvent, PointerEvent, ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { closeTab, renameAgent, renameTab } from "../../shared/api/apiClient";
-import { TrashIcon } from "../../shared/ui/Icons";
+import { renameAgent, renameTab } from "../../shared/api/apiClient";
+import { CloseActions, CloseConfirmation } from "./CloseActions";
+import type { CloseScope } from "./CloseActions";
 
 const agentNamePattern = /^[a-z][a-z0-9_-]{0,31}$/;
 
 export function PaneContextActions({
+  paneId,
   tabId,
   label,
   agentRunning,
@@ -16,6 +18,7 @@ export function PaneContextActions({
   agentTarget,
   children,
 }: {
+  paneId: string;
   tabId: string;
   label: string;
   agentRunning: boolean;
@@ -30,7 +33,7 @@ export function PaneContextActions({
   }) => ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [dialog, setDialog] = useState<"rename" | "remove" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | CloseScope | null>(null);
   const [nextLabel, setNextLabel] = useState(label);
   const [nextAgentName, setNextAgentName] = useState(agentName ?? "");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -130,13 +133,6 @@ export function PaneContextActions({
       void queryClient.invalidateQueries({ queryKey: ["agents"] });
     },
   });
-  const closeMutation = useMutation({
-    mutationFn: () => closeTab(tabId),
-    onSuccess: () => {
-      setDialog(null);
-      void queryClient.invalidateQueries({ queryKey: ["agents"] });
-    },
-  });
   function submitRename(event: FormEvent) {
     event.preventDefault();
     renameMutation.mutate();
@@ -212,17 +208,20 @@ export function PaneContextActions({
             >
               {agentRunning ? "Edit agent" : "Edit shell tab"}
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              className={overviewStyles["pane-context-menu__danger"]}
-              onClick={() => {
-                setMenuOpen(false);
-                setDialog("remove");
-              }}
-            >
-              Close tab
-            </button>
+            {(["pane", "tab"] as const).map((scope) => (
+              <button
+                key={scope}
+                type="button"
+                role="menuitem"
+                className={overviewStyles["pane-context-menu__danger"]}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setDialog(scope);
+                }}
+              >
+                {`Close ${scope}`}
+              </button>
+            ))}
           </div>
         </div>
       ) : null}
@@ -258,14 +257,7 @@ export function PaneContextActions({
               />
             </label>
             {renameMutation.isError ? <p role="alert">{renameMutation.error.message}</p> : null}
-            <button
-              type="button"
-              className={dialogStyles["edit-remove-button"]}
-              onClick={() => setDialog("remove")}
-            >
-              <TrashIcon />
-              Close this tab
-            </button>
+            <CloseActions onSelect={setDialog} />
             <hr className={dialogStyles["edit-dialog-divider"]} />
             <div>
               <button type="button" onClick={() => setDialog(null)}>
@@ -285,34 +277,21 @@ export function PaneContextActions({
           </form>
         </dialog>
       ) : null}
-      {dialog === "remove" ? (
+      {dialog === "pane" || dialog === "tab" ? (
         <dialog
           ref={removeDialogRef}
-          className={dialogStyles["context-dialog"]}
+          className={dialogStyles["edit-tab-dialog"]}
           onClose={() => setDialog(null)}
         >
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              closeMutation.mutate();
-            }}
-          >
-            <h2>Close “{label}”?</h2>
-            <p>Every pane in this tab will close, including all running agents and terminals.</p>
-            {closeMutation.isError ? <p role="alert">{closeMutation.error.message}</p> : null}
-            <div>
-              <button type="button" onClick={() => setDialog(null)}>
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className={dialogStyles["context-dialog__danger"]}
-                disabled={closeMutation.isPending}
-              >
-                {closeMutation.isPending ? "Closing…" : "Close tab"}
-              </button>
-            </div>
-          </form>
+          <CloseConfirmation
+            scope={dialog}
+            paneId={paneId}
+            tabId={tabId}
+            label={label}
+            agentName={agentName}
+            onCancel={() => setDialog(null)}
+            onClosed={() => setDialog(null)}
+          />
         </dialog>
       ) : null}
     </div>

@@ -59,6 +59,7 @@ export function ShellConsole({ tab, agent, onBack, composer }: ShellConsoleProps
           </div>
         </div>
         <CloseTabButton
+          paneId={tab.pane_id}
           agentRunning={Boolean(agent)}
           agentName={agent?.name}
           agentTarget={agent ? getAgentTarget(agent) : undefined}

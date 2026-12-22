@@ -8,6 +8,7 @@ it.each([true, false])("shows Pi-only editing controls only when supported (%s)"
   const html = renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <CloseTabButton
+        paneId="w1:p1"
         agentRunning
         agentName="test"
         agentTarget="w1:p1"
