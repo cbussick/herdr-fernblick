@@ -28,7 +28,7 @@ afterEach(() => vi.unstubAllGlobals());
 it("precaches only build assets, handles only app navigation, and waits for explicit activation", async () => {
   const worker = Object.assign(new EventTarget(), {
     __WB_MANIFEST: [{ url: "index.html", revision: "v1" }],
-    skipWaiting: vi.fn(),
+    skipWaiting: vi.fn(() => Promise.resolve()),
   });
   vi.stubGlobal("self", worker);
   await import("./sw");
@@ -55,6 +55,10 @@ it("precaches only build assets, handles only app navigation, and waits for expl
   expect(worker.skipWaiting).not.toHaveBeenCalled();
   worker.dispatchEvent(new MessageEvent("message", { data: { type: "OTHER" } }));
   expect(worker.skipWaiting).not.toHaveBeenCalled();
-  worker.dispatchEvent(new MessageEvent("message", { data: { type: "SKIP_WAITING" } }));
+  const message = Object.assign(new MessageEvent("message", { data: { type: "SKIP_WAITING" } }), {
+    waitUntil: vi.fn(),
+  });
+  worker.dispatchEvent(message);
+  expect(message.waitUntil).toHaveBeenCalledWith(worker.skipWaiting.mock.results[0]?.value);
   expect(worker.skipWaiting).toHaveBeenCalledOnce();
 });

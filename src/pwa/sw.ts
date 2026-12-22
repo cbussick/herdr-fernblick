@@ -23,6 +23,6 @@ registerRoute(
 self.addEventListener("message", (event) => {
   const data: unknown = event.data;
   if (typeof data === "object" && data !== null && "type" in data && data.type === "SKIP_WAITING") {
-    void self.skipWaiting();
+    event.waitUntil(self.skipWaiting());
   }
 });

@@ -6,16 +6,13 @@ export function watchForAppUpdates(onAvailable: () => void) {
   let controllerChanged = false;
   let offered: ServiceWorker | null = null;
   let pending: { activate: () => void; cancel: () => void } | undefined;
-  // Without clients.claim(), a first-visit page can outlive a worker update without
-  // ever receiving controllerchange. Keep the exact update, not just a ready flag.
+  // A page can miss controllerchange. Only accept the exact update we offered.
   const applicableWorker = () => {
     if (registration?.waiting) {
       offered = registration.waiting;
       return offered;
     }
-    return !serviceWorker.controller && offered && offered === registration?.active
-      ? offered
-      : null;
+    return offered === registration?.active ? offered : null;
   };
   const cleanups: Array<() => void> = [];
 
@@ -134,6 +131,7 @@ export function watchForAppUpdates(onAvailable: () => void) {
       }
       await new Promise<void>((resolve, reject) => {
         const cleanup = () => {
+          clearTimeout(retry);
           clearTimeout(timer);
           worker.removeEventListener("statechange", changed);
           pending = undefined;
@@ -148,16 +146,34 @@ export function watchForAppUpdates(onAvailable: () => void) {
           reject(error);
         };
         const changed = () => {
-          if (!serviceWorker.controller && worker.state === "activated") {
+          if (registration?.active === worker && worker.state === "activated") {
             activate();
           } else if (worker.state === "redundant") {
             fail(new Error("The update was replaced. Check for updates again."));
           }
         };
-        const timer = setTimeout(
-          () => fail(new Error("The update could not be applied. Try again.")),
-          15_000,
-        );
+        const requestActivation = () => {
+          try {
+            if (registration?.waiting === worker && worker.state === "installed") {
+              worker.postMessage({ type: "SKIP_WAITING" });
+            }
+            changed();
+          } catch (error) {
+            fail(error);
+          }
+        };
+        const retry = setTimeout(requestActivation, 5000);
+        const timer = setTimeout(() => {
+          // Recheck the registration in case neither lifecycle event reached this page.
+          changed();
+          if (pending) {
+            fail(
+              new Error(
+                "The update could not be applied. Save drafts, then close and reopen all Fernblick tabs and windows.",
+              ),
+            );
+          }
+        }, 15_000);
         pending = {
           activate,
           cancel: () => {
@@ -166,14 +182,7 @@ export function watchForAppUpdates(onAvailable: () => void) {
           },
         };
         worker.addEventListener("statechange", changed);
-        try {
-          if (registration?.waiting === worker) {
-            worker.postMessage({ type: "SKIP_WAITING" });
-          }
-          changed();
-        } catch (error) {
-          fail(error);
-        }
+        requestActivation();
       });
     },
     dispose() {

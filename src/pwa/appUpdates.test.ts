@@ -75,36 +75,68 @@ it("reloads only after this window explicitly accepts and the worker activates",
   expect(windowEvents.location.reload).toHaveBeenCalledOnce();
 });
 
-it("reloads an accepting uncontrolled page on worker activation without controllerchange", async () => {
-  serviceWorker.controller = null;
+it.each([null, {}])(
+  "reloads on activation without controllerchange (controller: %j)",
+  async (controller) => {
+    serviceWorker.controller = controller;
+    const next = waitingWorker();
+    registration.waiting = next;
+    await start();
+    const applied = updater.apply();
+    registration.waiting = null;
+    registration.active = next;
+    next.state = "activating";
+    next.dispatchEvent(new Event("statechange"));
+    expect(windowEvents.location.reload).not.toHaveBeenCalled();
+    next.state = "activated";
+    next.dispatchEvent(new Event("statechange"));
+    expect(windowEvents.location.reload).toHaveBeenCalledOnce();
+    await applied;
+  },
+);
+
+it("rechecks the accepted worker if both browser events are missed", async () => {
   const next = waitingWorker();
   registration.waiting = next;
   await start();
   const applied = updater.apply();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(next.postMessage).toHaveBeenCalledTimes(2);
   registration.waiting = null;
   registration.active = next;
-  next.state = "activating";
-  next.dispatchEvent(new Event("statechange"));
-  expect(windowEvents.location.reload).not.toHaveBeenCalled();
   next.state = "activated";
-  next.dispatchEvent(new Event("statechange"));
-  expect(windowEvents.location.reload).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(10_000);
   await applied;
+  expect(windowEvents.location.reload).toHaveBeenCalledOnce();
 });
 
-it("lets an uncontrolled page accept a known update that already activated, without an automatic reload", async () => {
-  serviceWorker.controller = null;
-  const next = waitingWorker();
-  registration.waiting = next;
+it("does not activate a replacement worker during a retry", async () => {
+  registration.waiting = waitingWorker();
   await start();
-  registration.waiting = null;
-  registration.active = next;
-  next.state = "activated";
-  expect(await updater.checkNow()).toBe(true);
+  const failed = expect(updater.apply()).rejects.toThrow("could not be applied");
+  registration.waiting = waitingWorker();
+  await vi.advanceTimersByTimeAsync(15_000);
+  await failed;
+  expect(registration.waiting.postMessage).not.toHaveBeenCalled();
   expect(windowEvents.location.reload).not.toHaveBeenCalled();
-  await updater.apply();
-  expect(windowEvents.location.reload).toHaveBeenCalledOnce();
 });
+
+it.each([null, {}])(
+  "accepts an already activated offer only on request (controller: %j)",
+  async (controller) => {
+    serviceWorker.controller = controller;
+    const next = waitingWorker();
+    registration.waiting = next;
+    await start();
+    registration.waiting = null;
+    registration.active = next;
+    next.state = "activated";
+    expect(await updater.checkNow()).toBe(true);
+    expect(windowEvents.location.reload).not.toHaveBeenCalled();
+    await updater.apply();
+    expect(windowEvents.location.reload).toHaveBeenCalledOnce();
+  },
+);
 
 it("an update activated by another window prompts instead of destroying this window's draft", async () => {
   await start();
