@@ -416,6 +416,22 @@ it("realigns parent-driven expansion even when message props do not change", asy
   await act(async () => renderer.update(<ChatTranscript {...props} />));
   expect(top).toBe(300);
 });
+it("plays a sent video with native controls in the attachment gallery", async () => {
+  const url = "/api/uploads/12345678-1234-1234-1234-123456789abc.mov";
+  props = { ...props, messages: [{ id: "v", role: "user", text: "", attachments: [url] }] };
+  await act(async () => renderer.update(<ChatTranscript {...props} />));
+  await act(async () =>
+    dispatchTestEvent(
+      renderer.root.findByProps({ "aria-label": "Open attached video" }),
+      "onClick",
+    ),
+  );
+  expect(modal().findByType("video").props).toMatchObject({
+    src: url,
+    controls: true,
+    playsInline: true,
+  });
+});
 it("opens images in a shared modal and lets Escape close only that preview", async () => {
   await act(async () =>
     dispatchTestEvent(

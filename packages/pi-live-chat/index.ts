@@ -8,6 +8,7 @@ import {
   footerPublicationSchema,
   footerRequestEvent,
   footerUpdateEvent,
+  videoIdPattern,
   matchesTarget,
   MAX_TEXT,
 } from "./protocol.js";
@@ -16,9 +17,11 @@ import { thinkingState } from "./thinking.js";
 import { globalDefaultInfo, saveGlobalDefault } from "./globalDefaults.js";
 import { ImageHistory, IMAGE_METADATA } from "./imageHistory.js";
 import { TranscriptProjector } from "./projector.js";
+import { splitVideos } from "./videoPrompt.js";
+import { prepareVideos } from "./videos.js";
 import { prepareImages } from "./images.js";
 import { skillCatalog, skillPrompt } from "./skills.js";
-import { projectTree, contentText, matchesNavigationDestination } from "./tree.js";
+import { projectTree, rawContentText, matchesNavigationDestination } from "./tree.js";
 import { readTreePage } from "./treePage.js";
 import { processIdentity, socketPath, validateSocket } from "./security.js";
 import { receiveFrames, writeFrame } from "./transport.js";
@@ -178,11 +181,12 @@ export default function liveChat(pi: ExtensionAPI) {
         ) {
           throw new Error("Conversation entry is unavailable");
         }
+        const restored = splitVideos(rawContentText(entry.message.content));
         const prompt =
           entry.message.role === "user"
             ? {
-                text: contentText(entry.message.content),
-                attachments: imageHistory.ids(entry.message),
+                text: restored.text,
+                attachments: [...imageHistory.ids(entry.message), ...restored.ids],
               }
             : undefined;
         if (prompt && prompt.text.length > MAX_TEXT) {
@@ -896,7 +900,7 @@ export default function liveChat(pi: ExtensionAPI) {
             return;
           }
           if (!command.text && !command.attachments.length) {
-            reject("Message or image required");
+            reject("Message or attachment required");
             return;
           }
           preparing = true;
@@ -905,7 +909,12 @@ export default function liveChat(pi: ExtensionAPI) {
             let invoked = false;
             let boardStaged = false;
             try {
-              const images = await prepareImages(command.attachments);
+              const imageIds = command.attachments.filter((id) => !videoIdPattern.test(id));
+              const images = await prepareImages(imageIds);
+              const input = await prepareVideos(
+                command.text,
+                command.attachments.filter((id) => videoIdPattern.test(id)),
+              );
               const fresh = snapshot();
               // Async preparation is not an acceptance or queue. Recheck immediately.
               if (
@@ -921,9 +930,9 @@ export default function liveChat(pi: ExtensionAPI) {
               if (fresh.busy || sendPending) {
                 throw new Error("Pi is busy or a previous send is unresolved");
               }
-              const prompt = skillPrompt(pi, command.text);
+              const prompt = skillPrompt(pi, input);
               if (images.length) {
-                pi.appendEntry(IMAGE_METADATA, imageHistory.remember(images, command.attachments));
+                pi.appendEntry(IMAGE_METADATA, imageHistory.remember(images, imageIds));
               }
               sendPending = true;
               // Prevent rapid double submission during Pi's async input preflight.
@@ -933,7 +942,7 @@ export default function liveChat(pi: ExtensionAPI) {
                 publish();
               }, 15_000);
               handoffTimer.unref();
-              // Stage only after image preparation and final target/busy checks.
+              // Stage only after attachment preparation and final target/busy checks.
               // The token stays in this private socket scope, never in model input.
               boards?.revoke("Whiteboard request replaced by a new send");
               if (command.board) {
@@ -941,7 +950,7 @@ export default function liveChat(pi: ExtensionAPI) {
                 if (!boards || !binding) {
                   throw new Error("Whiteboard tools unavailable");
                 }
-                boards.stage(command.board, command.text, binding);
+                boards.stage(command.board, input, binding);
                 boardStaged = true;
               }
               invoked = true;
@@ -970,7 +979,9 @@ export default function liveChat(pi: ExtensionAPI) {
                   finishHandoff();
                 }
                 reject(
-                  error instanceof Error ? error.message.slice(0, 512) : "Image preparation failed",
+                  error instanceof Error
+                    ? error.message.slice(0, 512)
+                    : "Attachment preparation failed",
                 );
               }
             } finally {

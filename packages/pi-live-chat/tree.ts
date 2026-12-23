@@ -1,4 +1,5 @@
 import type { ExtensionContext, SessionTreeNode } from "@earendil-works/pi-coding-agent";
+import { attachmentPreviewText } from "./videoPrompt.js";
 import { MAX_SNAPSHOT, MAX_TEXT } from "./protocol.js";
 import type { PiTree, PiTreeNode } from "./protocol.js";
 
@@ -26,6 +27,9 @@ export function matchesNavigationDestination(
 }
 
 export function contentText(content: unknown): string {
+  return attachmentPreviewText(rawContentText(content));
+}
+export function rawContentText(content: unknown): string {
   if (typeof content === "string") {
     return content;
   }

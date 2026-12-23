@@ -6,18 +6,26 @@ export const MAX_FRAME = 4 * 1024 * 1024;
 export const MAX_TEXT = 32_000;
 export const COMPACT_TIMEOUT_MS = 120_000;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-export const MAX_IMAGES = 10;
+export const MAX_ATTACHMENTS = 10;
 export const uploadIdPattern =
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg|gif|webp)$/;
 export const uploadIdSchema = z.string().regex(uploadIdPattern);
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+export const videoTypes = {
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+} as const;
+export const videoIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:mp4|webm|mov)$/;
+export const attachmentIdSchema = z.union([uploadIdSchema, z.string().regex(videoIdPattern)]);
 export const sendInputSchema = z
   .object({
     text: z.string().trim().max(MAX_TEXT),
-    attachments: z.array(uploadIdSchema).max(MAX_IMAGES).default([]),
+    attachments: z.array(attachmentIdSchema).max(MAX_ATTACHMENTS).default([]),
   })
   .refine(
     (value) => value.text.length > 0 || value.attachments.length > 0,
-    "Message or image required",
+    "Message or attachment required",
   );
 export const MAX_MESSAGES = 512;
 export const MAX_SNAPSHOT = 2 * 1024 * 1024;
@@ -53,10 +61,10 @@ export const messageSchema = z.object({
         .string()
         .max(180_000)
         .regex(
-          /^(?:data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]*={0,2}|\/api\/uploads\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg|gif|webp))$/,
+          /^(?:data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]*={0,2}|\/api\/uploads\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg|gif|webp|mp4|mov|webm))$/,
         ),
     )
-    .max(MAX_IMAGES)
+    .max(MAX_ATTACHMENTS)
     .optional(),
 });
 const thinkingLevelSchema = z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -256,7 +264,7 @@ export const commandSchema = z
       target: targetSchema,
       action: z.literal("send"),
       text: z.string().trim().max(MAX_TEXT),
-      attachments: z.array(uploadIdSchema).max(MAX_IMAGES).default([]),
+      attachments: z.array(attachmentIdSchema).max(MAX_ATTACHMENTS).default([]),
       board: boardGrantSchema.optional(),
     }),
     z.object({
@@ -269,7 +277,7 @@ export const commandSchema = z
   .refine(
     (command) =>
       command.action !== "send" || command.text.length > 0 || command.attachments.length > 0,
-    "Message or image required",
+    "Message or attachment required",
   );
 export const ackSchema = z.object({
   type: z.literal("ack"),
@@ -296,7 +304,7 @@ export const navigationResponseSchema = z.object({
   prompt: z
     .object({
       text: z.string().max(MAX_TEXT),
-      attachments: z.array(uploadIdSchema).max(MAX_IMAGES),
+      attachments: z.array(attachmentIdSchema).max(MAX_ATTACHMENTS),
     })
     .optional(),
 });

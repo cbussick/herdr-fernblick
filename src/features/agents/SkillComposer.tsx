@@ -30,7 +30,7 @@ interface Props {
   sending: boolean;
   canSend: boolean;
   canAttach: boolean;
-  onAttachImages: (files: Array<File>) => void;
+  onAttachFiles: (files: Array<File>) => void;
   canOpenBoard?: boolean;
   onOpenBoard?: () => void;
   files?: {
@@ -311,15 +311,15 @@ export function SkillComposer(props: Props) {
         readOnly={sending}
         onChange={(event) => onChange(event.target.value)}
         onPaste={(event) => {
-          const images = Array.from(event.clipboardData.files).filter((file) =>
-            file.type.startsWith("image/"),
+          const images = Array.from(event.clipboardData.files).filter(
+            (file) => file.type.startsWith("image/") || file.type.startsWith("video/"),
           );
           if (!images.length) {
             return;
           }
           event.preventDefault();
           if (!sending) {
-            props.onAttachImages(images);
+            props.onAttachFiles(images);
           }
         }}
         onKeyDown={(event) => {
@@ -344,7 +344,7 @@ export function SkillComposer(props: Props) {
         <ImageAttachmentMenu
           contextKey={identity}
           disabled={sending || !props.canAttach}
-          onSelect={props.onAttachImages}
+          onSelect={props.onAttachFiles}
         />
         {props.onOpenBoard ? (
           <WhiteboardButton

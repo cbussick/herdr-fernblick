@@ -1542,6 +1542,24 @@ it("navigates through its private command context and replies only after navigat
   });
 });
 
+it("forwards a video-only prompt as a private local path", async () => {
+  const t = await setup();
+  vi.stubEnv("FERNBLICK_UPLOAD_DIR", t.dir);
+  const clip = `${randomUUID()}.webm`;
+  const path = join(t.dir, clip);
+  await writeFile(path, Buffer.from("1a45dfa39f4282847765626d", "hex"), { mode: 0o600 });
+  const id = randomUUID();
+  writeFrame(t.connections[0], {
+    type: "command",
+    id,
+    target: targetOf(t.latest()!),
+    action: "send",
+    text: "",
+    attachments: [clip],
+  });
+  expect(await t.ack(id)).toMatchObject({ outcome: "invoked" });
+  expect(t.pi.sendUserMessage.mock.calls[0][0]).toBe(`[Attached video: ${path}]`);
+});
 it("sends ten 10 MiB image-only uploads as Pi ImageContent without putting base64 on the socket", async () => {
   const t = await setup();
   vi.stubEnv("FERNBLICK_UPLOAD_DIR", t.dir);

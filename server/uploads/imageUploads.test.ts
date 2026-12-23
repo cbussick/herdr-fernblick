@@ -4,11 +4,14 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { saveImageUpload, readImageUpload } from "./imageUploads.js";
+import { prepareVideos } from "../../packages/pi-live-chat/videos.js";
+import { splitVideos } from "../../packages/pi-live-chat/videoPrompt.js";
+import { projectMessage } from "../../packages/pi-live-chat/projector.js";
 import { prepareImages } from "../../packages/pi-live-chat/images.js";
 import { createHttpServer } from "../http/server.js";
 import { HerdrService } from "../herdr/herdrService.js";
 import { LiveBridge } from "../pi/liveBridge.js";
-import { agentSchema, imageUploadSchema } from "../../src/shared/api/contracts.js";
+import { agentSchema, attachmentUploadSchema } from "../../src/shared/api/contracts.js";
 import { ackSchema } from "../../packages/pi-live-chat/protocol.js";
 
 let dir: string;
@@ -96,7 +99,7 @@ it("keeps the HTTP 10 MiB upload limit and accepts image-only commands with ten 
       body: bytes,
     });
     expect(response.status).toBe(201);
-    const saved = imageUploadSchema.parse(await response.json());
+    const saved = attachmentUploadSchema.parse(await response.json());
     expect((await (await fetch(base + saved.url)).arrayBuffer()).byteLength).toBe(bytes.length);
     const target = { runtime: randomUUID(), epoch: randomUUID(), sessionId: "session" };
     const send = (attachments: Array<string>) =>
@@ -111,6 +114,36 @@ it("keeps the HTTP 10 MiB upload limit and accepts image-only commands with ten 
       text: "",
       attachments: Array(10).fill(saved.id),
     });
+    const uploadVideo = (body: Buffer) =>
+      fetch(base + "/api/uploads/videos", {
+        method: "POST",
+        headers: { Origin: base, "Content-Type": "video/mp4" },
+        body: new Uint8Array(body),
+      });
+    expect((await uploadVideo(examples[0][1])).status).toBe(400);
+    const videoResponse = await uploadVideo(
+      Buffer.from("000000146674797069736f6d0000000069736f6d", "hex"),
+    );
+    expect(videoResponse.status).toBe(201);
+    const clip = attachmentUploadSchema.parse(await videoResponse.json());
+    const partial = await fetch(base + clip.url, { headers: { Range: "bytes=4-7" } });
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get("Content-Type")).toBe("video/mp4");
+    expect(partial.headers.get("Content-Range")).toBe("bytes 4-7/20");
+    expect(await partial.text()).toBe("ftyp");
+    expect((await fetch(base + clip.url, { headers: { Range: "bytes=20-" } })).status).toBe(416);
+    expect((await send([clip.id])).status).toBe(200);
+    expect((await send([clip.id, saved.id])).status).toBe(200);
+    const prompt = await prepareVideos("Review", [clip.id]);
+    expect(prompt).toContain(clip.path);
+    expect(splitVideos(prompt)).toEqual({ text: "Review", ids: [clip.id] });
+    expect(projectMessage({ role: "user", content: prompt }, "u")[0]).toMatchObject({
+      text: "Review",
+      attachments: [clip.url],
+    });
+    await expect(prepareImages([clip.id])).rejects.toThrow();
+    await chmod(clip.path, 0o644);
+    await expect(prepareVideos("", [clip.id])).rejects.toThrow("Unsafe");
     expect((await send([])).status).toBe(400);
     expect((await send(Array(11).fill(saved.id))).status).toBe(400);
     const oversized = await fetch(base + "/api/uploads/images", {

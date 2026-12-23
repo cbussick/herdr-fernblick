@@ -3,7 +3,7 @@ import { open, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { privateDirectory } from "./security.js";
-import { MAX_IMAGE_BYTES, uploadIdSchema } from "./protocol.js";
+import { MAX_IMAGE_BYTES, attachmentIdSchema, uploadIdSchema } from "./protocol.js";
 
 export const imageTypes = {
   "image/png": {
@@ -29,8 +29,8 @@ export type ImageMimeType = keyof typeof imageTypes;
 function uploadDirectory() {
   return process.env.FERNBLICK_UPLOAD_DIR ?? "/tmp/fernblick";
 }
-function imageUploadPath(id: string) {
-  return join(uploadDirectory(), uploadIdSchema.parse(id));
+function uploadPath(id: string) {
+  return join(uploadDirectory(), attachmentIdSchema.parse(id));
 }
 export function mimeTypeForUpload(id: string): ImageMimeType {
   uploadIdSchema.parse(id);
@@ -59,15 +59,17 @@ export function validateImage(bytes: Buffer, mimeType: string) {
   return type;
 }
 export async function saveImageUpload(bytes: Buffer, mimeType: string) {
-  const type = validateImage(bytes, mimeType);
+  return saveUpload(bytes, validateImage(bytes, mimeType).extension);
+}
+export async function saveUpload(bytes: Buffer, extension: string) {
   await privateDirectory(join(uploadDirectory(), "guard"), true);
-  const id = `${randomUUID()}.${type.extension}`;
-  const path = imageUploadPath(id);
+  const id = `${randomUUID()}.${extension}`;
+  const path = uploadPath(id);
   await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
   return { id, path, url: `/api/uploads/${id}` };
 }
-export async function readImageUpload(id: string) {
-  const path = imageUploadPath(id);
+export async function openUpload(id: string, limit: number) {
+  const path = uploadPath(id);
   await privateDirectory(join(uploadDirectory(), "guard"));
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -78,10 +80,19 @@ export async function readImageUpload(id: string) {
       (before.mode & 0o077) !== 0 ||
       before.nlink !== 1 ||
       before.size < 1 ||
-      before.size > MAX_IMAGE_BYTES
+      before.size > limit
     ) {
       throw new Error("Unsafe or oversized image upload");
     }
+    return { file, before, path };
+  } catch (error) {
+    await file.close();
+    throw error;
+  }
+}
+export async function readImageUpload(id: string) {
+  const { file, before } = await openUpload(uploadIdSchema.parse(id), MAX_IMAGE_BYTES);
+  try {
     // Bounded even if another same-user process grows the file during the read.
     const buffer = Buffer.alloc(before.size + 1);
     let size = 0;
@@ -104,7 +115,7 @@ export async function readImageUpload(id: string) {
   }
 }
 export async function removeImageUpload(id: string) {
-  const path = imageUploadPath(id);
+  const path = uploadPath(id);
   try {
     await privateDirectory(join(uploadDirectory(), "guard"));
     await unlink(path);

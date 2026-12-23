@@ -1,3 +1,4 @@
+import { CirclePlay } from "lucide-react";
 import { localImageFailureHint } from "../../shared/localImages";
 import { isHtmlElement } from "../../shared/lib/dom";
 import { useEffect, useRef, useState } from "react";
@@ -5,7 +6,15 @@ import { createPortal } from "react-dom";
 import { BackIcon, ChevronIcon, CloseIcon, ImageIcon } from "../../shared/ui/Icons";
 import styles from "./ImageLightbox.module.css";
 
-export type PreviewImage = { url: string; alt: string };
+export function VideoThumbnail({ url }: { url: string }) {
+  return (
+    <span className={styles.thumbnail}>
+      <video src={url} muted playsInline preload="metadata" aria-hidden="true" />
+      <CirclePlay aria-hidden="true" />
+    </span>
+  );
+}
+export type PreviewImage = { url: string; alt: string; video?: boolean };
 interface ImageLightboxProps {
   images: Array<PreviewImage>;
   index: number;
@@ -14,15 +23,24 @@ interface ImageLightboxProps {
   openLink?: string;
 }
 
-function ExpandedImage({ url, alt }: PreviewImage) {
+function ExpandedImage({ url, alt, video }: PreviewImage) {
   const [unavailable, setUnavailable] = useState(false);
   if (unavailable) {
     const hint = localImageFailureHint(url);
     return (
       <div className={styles.unavailable} role="img" aria-label={hint ?? "Attachment unavailable"}>
         <ImageIcon />
-        <p>{hint ?? "Attachment no longer available"}</p>
+        <p>
+          {video
+            ? "Video unavailable or unsupported by this browser"
+            : (hint ?? "Attachment no longer available")}
+        </p>
       </div>
+    );
+  }
+  if (video) {
+    return (
+      <video src={url} aria-label={alt} controls playsInline onError={() => setUnavailable(true)} />
     );
   }
   return (
@@ -70,7 +88,7 @@ export function ImageLightbox({
       data-ui="chat-image-preview"
       data-message-control
       className={styles.lightbox}
-      aria-label="Image preview"
+      aria-label={image.video ? "Video preview" : "Image preview"}
       onClose={(event) => {
         // StrictMode cleanup may queue a close event before the modal reopens.
         if (!event.currentTarget.open) {
@@ -81,6 +99,9 @@ export function ImageLightbox({
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.stopPropagation();
+        }
+        if (isHtmlElement(event.target) && event.target.tagName === "VIDEO") {
+          return;
         }
         if (multiple && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
           event.preventDefault();
@@ -102,7 +123,7 @@ export function ImageLightbox({
             </button>
           ) : null}
           <span role="status" aria-live="polite" aria-atomic="true">
-            Image {index + 1} of {images.length}
+            {image.video ? "Video" : "Image"} {index + 1} of {images.length}
           </span>
           {multiple ? (
             <button type="button" aria-label="Next image" onClick={() => cycle(1)}>
@@ -122,7 +143,7 @@ export function ImageLightbox({
         ) : null}
         <button
           type="button"
-          aria-label="Close image preview"
+          aria-label={image.video ? "Close video preview" : "Close image preview"}
           autoFocus
           onClick={() => lightbox.current?.close()}
         >

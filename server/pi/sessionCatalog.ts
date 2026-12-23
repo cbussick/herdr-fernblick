@@ -16,7 +16,8 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { deleteChatResponseSchema } from "../../src/shared/api/contracts.js";
 import type { SavedChat } from "../../src/shared/api/contracts.js";
-import { uploadIdSchema } from "../../packages/pi-live-chat/protocol.js";
+import { attachmentPreviewText } from "../../packages/pi-live-chat/videoPrompt.js";
+import { attachmentIdSchema, uploadIdSchema } from "../../packages/pi-live-chat/protocol.js";
 
 const receiptSchema = deleteChatResponseSchema.omit({ ok: true });
 const uploadReferenceSchema = z.object({ id: uploadIdSchema });
@@ -437,7 +438,7 @@ export class SessionCatalog {
         }
         if (!preview && entry?.type === "message" && entry.message?.role === "user") {
           const content = entry.message.content;
-          preview = (
+          preview = attachmentPreviewText(
             typeof content === "string"
               ? content
               : Array.isArray(content)
@@ -447,7 +448,7 @@ export class SessionCatalog {
                       return parsed.success ? [parsed.data.text] : [];
                     })
                     .join(" ")
-                : ""
+                : "",
           )
             .replaceAll(/\s+/g, " ")
             .trim()
@@ -462,14 +463,14 @@ export class SessionCatalog {
             boardIds.add(match[1]);
           }
           for (const match of references.matchAll(
-            /\/api\/uploads\/([0-9a-f-]{36}\.(?:png|jpg|gif|webp))/g,
+            /(?:\/api\/uploads\/([0-9a-f-]{36}\.(?:png|jpg|gif|webp))|\[Attached video: \/[^\n]{0,256}\/([0-9a-f-]{36}\.(?:mp4|mov|webm))\])/g,
           )) {
-            const parsed = uploadIdSchema.safeParse(match[1]);
+            const parsed = attachmentIdSchema.safeParse(match[1] ?? match[2]);
             if (parsed.success) {
               uploadIds.add(parsed.data);
             }
           }
-          referenceTail = references.slice(-128);
+          referenceTail = references.slice(-512);
         }
         for (const [index, part] of String(chunk).split("\n").entries()) {
           if (index > 0) {

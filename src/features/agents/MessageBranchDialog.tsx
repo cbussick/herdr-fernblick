@@ -61,7 +61,7 @@ export function MessageBranchDialog({
       >
         <h2 id="message-branch-heading">Jump back to this point?</h2>
         <p>
-          {message.text.slice(0, 240) || "Image attachment"}
+          {message.text.slice(0, 240) || "Attachment"}
           {message.text.length > 240 ? "…" : ""}
         </p>
         <p id="message-branch-description">

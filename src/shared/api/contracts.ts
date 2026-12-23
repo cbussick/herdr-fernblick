@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { uploadIdSchema } from "../../../packages/pi-live-chat/protocol.js";
+import { attachmentIdSchema } from "../../../packages/pi-live-chat/protocol.js";
 
-export const imageUploadSchema = z.object({
-  id: uploadIdSchema,
+export const attachmentUploadSchema = z.object({
+  id: attachmentIdSchema,
   path: z.string(),
   url: z.string(),
 });

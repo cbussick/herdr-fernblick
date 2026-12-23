@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { MAX_IMAGES, MAX_MESSAGES, MAX_SNAPSHOT, MAX_TEXT } from "./protocol.js";
+import { MAX_ATTACHMENTS, MAX_MESSAGES, MAX_SNAPSHOT, MAX_TEXT } from "./protocol.js";
+import { splitVideos } from "./videoPrompt.js";
 import type { ChatMessage } from "./protocol.js";
 
 // Project only the fields this boundary understands; malformed optional content
@@ -89,7 +90,22 @@ export function projectMessage(
   const timestamp =
     typeof m.timestamp === "number" && Number.isFinite(m.timestamp) ? m.timestamp : undefined;
   const rows: Array<ChatMessage> = [];
-  const body = text(blocks.flatMap((b) => (b.type === "text" ? [text(b.text)] : [])).join("\n"));
+  const videos: Array<string> = [];
+  const body = text(
+    blocks
+      .flatMap((b) => {
+        if (b.type !== "text") {
+          return [];
+        }
+        if (m.role !== "user" || typeof b.text !== "string") {
+          return [text(b.text)];
+        }
+        const prompt = splitVideos(b.text);
+        videos.push(...prompt.ids.map((id) => `/api/uploads/${id}`));
+        return [text(prompt.text)];
+      })
+      .join("\n"),
+  );
   const thinking = text(
     blocks
       .flatMap((b) => (b.type === "thinking" && !b.redacted ? [text(b.thinking)] : []))
@@ -112,7 +128,10 @@ export function projectMessage(
     }
   }
   const images = blocks.flatMap((b) => (b.type === "image" ? [resolveImage(b)] : []));
-  const attachments = images.filter((s): s is string => Boolean(s)).slice(0, MAX_IMAGES);
+  const attachments = images
+    .concat(videos)
+    .filter((s): s is string => Boolean(s))
+    .slice(0, MAX_ATTACHMENTS);
   const omitted = images.some((url) => !url);
   if (body || attachments.length || omitted || m.role === "toolResult") {
     const row: ChatMessage = {

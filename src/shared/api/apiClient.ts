@@ -9,7 +9,7 @@ import {
   sessionResponseSchema,
   deleteChatResponseSchema,
   resumeChatRequestSchema,
-  imageUploadSchema,
+  attachmentUploadSchema,
   createAgentRequestSchema,
   createAgentResponseSchema,
   createWorkspaceRequestSchema,
@@ -311,9 +311,9 @@ export async function getAgentOutput(
   return terminalOutputSchema.parse(body);
 }
 
-export async function uploadImage(file: File, signal?: AbortSignal) {
-  return imageUploadSchema.parse(
-    await request("/api/uploads/images", {
+export async function uploadAttachment(file: File, signal?: AbortSignal) {
+  return attachmentUploadSchema.parse(
+    await request(file.type.startsWith("video/") ? "/api/uploads/videos" : "/api/uploads/images", {
       method: "POST",
       headers: { "Content-Type": file.type },
       body: file,

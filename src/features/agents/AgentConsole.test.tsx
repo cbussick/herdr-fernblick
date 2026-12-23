@@ -1,6 +1,6 @@
 import { testText } from "../../shared/lib/testText";
 import { readTestProp } from "../../shared/lib/readTestProp";
-import type { uploadImage, getAgentOutput } from "../../shared/api/apiClient";
+import type { uploadAttachment, getAgentOutput } from "../../shared/api/apiClient";
 import { captureTestEvent, dispatchTestEvent } from "../../shared/lib/dispatchTestEvent";
 import { act } from "react";
 import type { ComponentProps, ReactNode } from "react";
@@ -22,7 +22,7 @@ import { Whiteboard } from "../whiteboard/Whiteboard";
 interface FocusOwner {
   activeElement: unknown;
 }
-type UploadedImage = Awaited<ReturnType<typeof uploadImage>>;
+type UploadedImage = Awaited<ReturnType<typeof uploadAttachment>>;
 function uploadedImage(id = `${randomUUID()}.png`): UploadedImage {
   return { id, path: `/uploads/${id}`, url: `/uploads/${id}` };
 }
@@ -48,7 +48,7 @@ const mocks = vi.hoisted(() => ({
   compact: vi.fn(),
   navigate: vi.fn(),
   boardPrompt: vi.fn(),
-  upload: vi.fn<typeof uploadImage>(),
+  upload: vi.fn<typeof uploadAttachment>(),
   skills: vi.fn(),
   output: vi.fn<typeof getAgentOutput>(),
   paneInput: vi.fn(),
@@ -65,7 +65,7 @@ vi.mock("../../shared/api/apiClient", () => ({
   chatCommand: mocks.command,
   compactAgentConversation: mocks.compact,
   navigateAgentTree: mocks.navigate,
-  uploadImage: mocks.upload,
+  uploadAttachment: mocks.upload,
   getAgentSkills: mocks.skills,
   getAgentOutput: mocks.output,
   getPaneOutput: mocks.output,
@@ -221,7 +221,7 @@ const addDraftFiles = (...names: Array<string>) =>
   );
 const draftFiles = () =>
   renderer.root
-    .findAllByProps({ "aria-label": "Image attachments" })
+    .findAllByProps({ "aria-label": "Attachments" })
     .flatMap((row) => row.findAllByType("img").map((img) => readTestProp(img, "alt")));
 
 it("restores text and ordered attachments per conversation, including image-only drafts, until reload", async () => {
@@ -683,7 +683,7 @@ it("explains and compacts separately from Skills, waits for completion and prese
   expect(JSON.stringify(renderer.toJSON())).not.toContain("waiting for Pi to finish");
   expect(renderer.root.findByProps({ "aria-label": "Send message" }).props.disabled).toBe(false);
   expect(renderer.root.findByType("textarea").props.value).toBe("keep my draft");
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(1);
 });
 
 it("resumes waiting after reconnecting to the same running compaction", async () => {
@@ -1022,7 +1022,7 @@ it("selects and searches skills without sending or losing draft text and images"
     dispatchTestEvent(renderer.root.findByProps({ role: "option" }), "onClick"),
   );
   expect(renderer.root.findByType("textarea").props.value).toBe("/skill:review check my diff");
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(1);
   expect(renderer.root.findByProps({ "aria-label": "Send message" }).props.disabled).toBe(true);
   expect(mocks.command).not.toHaveBeenCalled();
   await openSkills();
@@ -1112,9 +1112,7 @@ it("previews all ten local draft images without uploading, sending or discarding
       target: { files },
     });
   });
-  const previews = renderer.root
-    .findByProps({ "aria-label": "Image attachments" })
-    .findAllByType("img");
+  const previews = renderer.root.findByProps({ "aria-label": "Attachments" }).findAllByType("img");
   await act(async () =>
     dispatchTestEvent(renderer.root.findByProps({ "aria-label": "Preview image 10" }), "onClick"),
   );
@@ -1130,7 +1128,7 @@ it("previews all ten local draft images without uploading, sending or discarding
   expect(renderer.root.findAllByProps({ "data-ui": "chat-image-preview" })).toHaveLength(0);
   expect(renderer.root.findByType("textarea").props.value).toBe("Keep my draft");
   expect(
-    renderer.root.findByProps({ "aria-label": "Image attachments" }).findAllByType("img"),
+    renderer.root.findByProps({ "aria-label": "Attachments" }).findAllByType("img"),
   ).toHaveLength(10);
   expect(mocks.upload).not.toHaveBeenCalled();
   expect(mocks.command).not.toHaveBeenCalled();
@@ -1181,19 +1179,25 @@ it("accepts ten images across selections, caps overflow and restores capacity af
       }),
     );
   const previews = () =>
-    renderer.root.findByProps({ "aria-label": "Image attachments" }).findAllByType("img");
+    renderer.root.findByProps({ "aria-label": "Attachments" }).findAllByType("img");
   await select(files.slice(0, 4));
-  expect(renderer.root.findByProps({ "aria-label": "Attach images" }).props.disabled).toBe(false);
+  expect(
+    renderer.root.findByProps({ "aria-label": "Attach images or videos" }).props.disabled,
+  ).toBe(false);
   await select(files.slice(4));
   expect(previews().map((image) => readTestProp(image, "alt"))).toEqual(
     files.slice(0, 10).map((file) => file.name),
   );
-  expect(renderer.root.findByProps({ "aria-label": "Attach images" }).props.disabled).toBe(true);
+  expect(
+    renderer.root.findByProps({ "aria-label": "Attach images or videos" }).props.disabled,
+  ).toBe(true);
   expect(JSON.stringify(renderer.toJSON())).toContain("Choose up to 10 PNG");
   await act(async () =>
     dispatchTestEvent(renderer.root.findByProps({ "aria-label": "Remove image 10" }), "onClick"),
   );
-  expect(renderer.root.findByProps({ "aria-label": "Attach images" }).props.disabled).toBe(false);
+  expect(
+    renderer.root.findByProps({ "aria-label": "Attach images or videos" }).props.disabled,
+  ).toBe(false);
   await select([files[10]]);
   expect(previews()).toHaveLength(10);
   await act(async () =>
@@ -1215,6 +1219,27 @@ it("accepts ten images across selections, caps overflow and restores capacity af
   expect(mocks.command.mock.calls[0][4]).toHaveLength(10);
 });
 
+it("previews and sends a video without text", async () => {
+  const file = new File(["clip"], "clip.mp4", { type: "video/mp4" });
+  const video = uploadedImage("12345678-1234-1234-1234-123456789abc.mp4");
+  mocks.upload.mockResolvedValueOnce(video);
+  await act(async () =>
+    dispatchTestEvent(renderer.root.findByType("textarea"), "onPaste", {
+      clipboardData: { files: [file] },
+      preventDefault() {},
+    }),
+  );
+  expect(
+    renderer.root.findByProps({ "aria-label": "Preview video 1" }).findByType("video"),
+  ).toBeDefined();
+  await act(async () =>
+    dispatchTestEvent(renderer.root.findByType("form"), "onSubmit", { preventDefault() {} }),
+  );
+  await flush();
+  expect(mocks.upload).toHaveBeenCalledWith(file);
+  expect(mocks.command).toHaveBeenCalledOnce();
+  expect(mocks.command.mock.calls[0]).toContainEqual([video.id]);
+});
 it("pastes clipboard images into the existing attachment upload flow", async () => {
   const file = new File(["image"], "clipboard.png", { type: "image/png" });
   const preventDefault = vi.fn();
@@ -1225,7 +1250,7 @@ it("pastes clipboard images into the existing attachment upload flow", async () 
     }),
   );
   expect(preventDefault).toHaveBeenCalledOnce();
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(1);
   await act(async () =>
     dispatchTestEvent(renderer.root.findByType("form"), "onSubmit", { preventDefault() {} }),
   );
@@ -1250,7 +1275,7 @@ it("leaves normal text pastes untouched and validates pasted image formats", asy
     }),
   );
   expect(preventDefault).toHaveBeenCalledOnce();
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(0);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(0);
   expect(JSON.stringify(renderer.toJSON())).toContain("PNG, JPEG, GIF or WebP");
 });
 
@@ -1299,7 +1324,7 @@ it("clears an acknowledged text-and-image send without waiting for any Pi event"
   expect(mocks.command).toHaveBeenCalledOnce();
   expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
   expect(renderer.root.findByType("textarea").props.value).toBe("");
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(0);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(0);
   expect(JSON.stringify(renderer.toJSON())).not.toContain("Clear draft / new message");
   mocks.live.snapshot = { ...mocks.live.snapshot!, seq: 3, busy: false };
   await act(async () => renderer.update(render()));
@@ -1326,9 +1351,11 @@ it.each(["", "keep me"])("retains text %j and images when forwarding fails", asy
   );
   await flush();
   expect(renderer.root.findByType("textarea").props.value).toBe(draft);
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(1);
   expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
-  expect(renderer.root.findByProps({ "aria-label": "Attach images" }).props.disabled).toBe(false);
+  expect(
+    renderer.root.findByProps({ "aria-label": "Attach images or videos" }).props.disabled,
+  ).toBe(false);
   expect(renderer.root.findAllByProps({ "data-testid": "send-spinner" })).toHaveLength(0);
   expect(JSON.stringify(renderer.toJSON())).toContain("Couldn’t confirm your message was sent.");
   expect(mocks.command).toHaveBeenCalledOnce();
@@ -1417,7 +1444,7 @@ it("preserves drafts and images through recovery without replaying commands", as
   await act(async () => renderer.update(render()));
   expect(renderer.root.findByProps({ "aria-label": "Send message" }).props.disabled).toBe(true);
   expect(renderer.root.findByType("textarea").props.value).toBe("keep this draft");
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(1);
   delete mocks.live.error;
   await act(async () => renderer.update(render()));
   expect(renderer.root.findByProps({ "aria-label": "Send message" }).props.disabled).toBe(false);
@@ -1529,7 +1556,7 @@ it("uses one full chat composer in the board and sends its queued images to the 
   );
   await openBoard();
   expect(renderer.root.findByType("textarea").props.value).toBe("Existing chat draft");
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(1);
   expect(renderer.root.findAllByProps({ "aria-label": "Open whiteboard" })).toHaveLength(0);
   expect(renderer.root.findByProps({ "data-testid": "chat-transcript" })).toBeDefined();
   await openSkills();
@@ -1552,7 +1579,7 @@ it("uses one full chat composer in the board and sends its queued images to the 
   });
   expect(mocks.upload).toHaveBeenCalledExactlyOnceWith(file);
   expect(mocks.command).not.toHaveBeenCalled();
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(0);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(0);
 });
 it("retains uncertain dock text and its error across Back/reopen without replay", async () => {
   mocks.boardPrompt.mockRejectedValueOnce(new Error("Delivery uncertain"));
@@ -1718,7 +1745,9 @@ it("locks the composer only through upload and forwarding, then uses Pi busy/idl
   ).toBe(false);
   expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
   expect(renderer.root.findByProps({ type: "file" }).props.disabled).toBe(false);
-  expect(renderer.root.findByProps({ "aria-label": "Attach images" }).props.disabled).toBe(false);
+  expect(
+    renderer.root.findByProps({ "aria-label": "Attach images or videos" }).props.disabled,
+  ).toBe(false);
   expect(renderer.root.findAllByProps({ "data-testid": "send-spinner" })).toHaveLength(0);
   expect(renderer.root.findByProps({ "aria-label": "Send message" }).props.disabled).toBe(true);
   expect(JSON.stringify(renderer.toJSON())).not.toContain("Waiting for agent activity…");
@@ -1883,7 +1912,7 @@ it("shows uncertain sends in a dismissible snackbar with a terminal action, not 
     ),
   );
   expect(renderer.root.findByType("textarea").props.value).toBe("keep this draft");
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(1);
   expect(renderer.root.findAllByProps({ "data-testid": "snackbar" })).toHaveLength(0);
   expect(mocks.command).toHaveBeenCalledOnce();
 });
@@ -1993,10 +2022,10 @@ it("updates multi-image progress and retains attachments after upload failure fo
   expect(JSON.stringify(renderer.toJSON())).toContain(
     "Image upload failed. Your message wasn’t sent.",
   );
-  expect(JSON.stringify(renderer.toJSON())).toContain("Your draft and images are still here.");
+  expect(JSON.stringify(renderer.toJSON())).toContain("Your draft and attachments are still here.");
   expect(renderer.root.findByType("textarea").props.value).toBe("compare these");
   expect(renderer.root.findByType("textarea").props.readOnly).toBe(false);
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(1);
   expect(mocks.command).not.toHaveBeenCalled();
   // Retrying is explicit and reuses the first upload, rather than starting over.
   const retry = renderer.root
@@ -2101,7 +2130,7 @@ it("suspends an inactive conversation without discarding text or attachments", a
   expect(mocks.command).not.toHaveBeenCalled();
   await act(async () => renderer.update(suspended(false)));
   expect(renderer.root.findByType("textarea").props.value).toBe("Keep this");
-  expect(renderer.root.findAllByProps({ "aria-label": "Image attachments" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "aria-label": "Attachments" })).toHaveLength(1);
   expect(mocks.upload).not.toHaveBeenCalled();
 });
 

@@ -5,7 +5,8 @@ import { BranchIcon, ImageIcon, LightbulbIcon } from "../../shared/ui/Icons";
 import { StateIcon, StateNotice } from "../../shared/ui/StateFeedback";
 import { ChatMessageText } from "./ChatMessageText";
 import { ChatMessageCopyButton } from "./ChatMessageCopyButton";
-import { ImageLightbox } from "./ImageLightbox";
+import { videoIdPattern } from "../../../packages/pi-live-chat/protocol";
+import { ImageLightbox, VideoThumbnail } from "./ImageLightbox";
 import { annotationHighlights } from "./annotations";
 import type { Annotation, AnnotationEditHandler } from "./annotations";
 import styles from "./Console.module.css";
@@ -30,6 +31,9 @@ export interface ChatTranscriptProps {
   onBranch?: (message: ChatMessage) => void;
   branchDisabled?: boolean;
 }
+function isVideoUrl(url: string) {
+  return url.startsWith("/api/uploads/") && videoIdPattern.test(url.slice("/api/uploads/".length));
+}
 function ChatAttachment({ url, onOpen }: { url: string; onOpen: () => void }) {
   const [unavailable, setUnavailable] = useState(false);
   if (unavailable) {
@@ -42,6 +46,13 @@ function ChatAttachment({ url, onOpen }: { url: string; onOpen: () => void }) {
         <ImageIcon />
         <span>Attachment no longer available</span>
       </div>
+    );
+  }
+  if (isVideoUrl(url)) {
+    return (
+      <button type="button" aria-label="Open attached video" onClick={onOpen}>
+        <VideoThumbnail url={url} />
+      </button>
     );
   }
   return (
@@ -345,7 +356,11 @@ export function ChatTranscript({
       </div>
       {image ? (
         <ImageLightbox
-          images={image.urls.map((url) => ({ url, alt: "Expanded user attachment" }))}
+          images={image.urls.map((url) => ({
+            url,
+            video: isVideoUrl(url),
+            alt: "Expanded user attachment",
+          }))}
           index={image.index}
           onIndexChange={(index) => setImage((current) => current && { ...current, index })}
           onClose={() => setImage(null)}

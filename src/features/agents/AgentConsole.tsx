@@ -6,7 +6,10 @@ import { useMutation } from "@tanstack/react-query";
 import type { Agent, KeyName } from "../../shared/api/contracts";
 import {
   MAX_IMAGE_BYTES,
-  MAX_IMAGES,
+  MAX_VIDEO_BYTES,
+  videoTypes,
+  videoIdPattern,
+  MAX_ATTACHMENTS,
   matchesTarget,
   targetOf,
 } from "../../../packages/pi-live-chat/protocol";
@@ -21,7 +24,7 @@ import {
   getAgentOutput,
   sendAgentKey,
   chatCommand,
-  uploadImage,
+  uploadAttachment,
   navigateAgentTree,
 } from "../../shared/api/apiClient";
 import { useChatDraft } from "./chatDrafts";
@@ -29,7 +32,7 @@ import type { ChatDraft, DraftAttachment } from "./chatDrafts";
 import { useLiveChat } from "./useLiveChat";
 import { AgentFiles } from "./AgentFiles";
 import { ChatTranscript } from "./ChatTranscript";
-import { ImageLightbox } from "./ImageLightbox";
+import { ImageLightbox, VideoThumbnail } from "./ImageLightbox";
 import { PiSessionStatus } from "./PiSessionStatus";
 import { TerminalOutput } from "./TerminalOutput";
 import { ShellConsole } from "./ShellConsole";
@@ -64,7 +67,14 @@ interface AgentConsoleProps {
   onViewChange?: (view: "chat" | "terminal" | "whiteboard", sessionId?: string) => void;
 }
 type AgentView = "chat" | "terminal";
-type SendProgress = { kind: "uploading"; image: number; total: number } | { kind: "sending" };
+function isVideo(attachment: DraftAttachment) {
+  return attachment.file
+    ? attachment.file.type.startsWith("video/")
+    : videoIdPattern.test(attachment.id ?? "");
+}
+type SendProgress =
+  | { kind: "uploading"; media: "image" | "video"; position: number; total: number }
+  | { kind: "sending" };
 type OutgoingDraft = {
   text: string;
   attachments: Array<DraftAttachment>;
@@ -73,7 +83,7 @@ type OutgoingDraft = {
   annotationIds?: Array<string>;
 };
 // An upload failure happens before any prompt request, so an explicit retry is safe.
-class ImageUploadError extends Error {}
+class AttachmentUploadError extends Error {}
 
 function submissionId() {
   // getRandomValues also works on the dashboard's non-HTTPS private IP origin.
@@ -331,15 +341,19 @@ function PiAgentConsole({
           if (!id) {
             setSendProgress({
               kind: "uploading",
-              image: index + 1,
+              media: isVideo(attachment) ? "video" : "image",
+              position: index + 1,
               total: draft.attachments.length,
             });
             try {
-              id = (await uploadImage(attachment.file)).id;
+              id = (await uploadAttachment(attachment.file)).id;
             } catch (error) {
-              throw new ImageUploadError("Image upload failed. Your message wasn’t sent.", {
-                cause: error,
-              });
+              throw new AttachmentUploadError(
+                `${isVideo(attachment) ? "Video" : "Image"} upload failed. Your message wasn’t sent.`,
+                {
+                  cause: error,
+                },
+              );
             }
             draft.owner.uploadedIds.set(attachment.file, id);
           }
@@ -436,7 +450,7 @@ function PiAgentConsole({
   // Local progress describes work we are awaiting; Pi's handoff guard is not a receipt.
   const sendNotice = composerSending
     ? sendProgress?.kind === "uploading"
-      ? `Uploading image ${sendProgress.image} of ${sendProgress.total}…`
+      ? `Uploading ${sendProgress.media} ${sendProgress.position} of ${sendProgress.total}…`
       : "Sending message…"
     : snapshot?.sendPending && !snapshot.busy && !live.error && !send.isError
       ? "Waiting for agent activity…"
@@ -480,7 +494,7 @@ function PiAgentConsole({
     setAttachmentPreview(null);
     setAttachmentError("");
   }
-  function selectImages(selected: Array<File>) {
+  function selectAttachments(selected: Array<File>) {
     if (!selected.length) {
       return;
     }
@@ -489,16 +503,18 @@ function PiAgentConsole({
     }
     const valid = selected.filter(
       (file) =>
-        ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(file.type) &&
         file.size > 0 &&
-        file.size <= MAX_IMAGE_BYTES,
+        (Object.hasOwn(videoTypes, file.type)
+          ? file.size <= MAX_VIDEO_BYTES
+          : ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(file.type) &&
+            file.size <= MAX_IMAGE_BYTES),
     );
     setAttachmentError(
-      valid.length !== selected.length || selected.length + attachments.length > MAX_IMAGES
-        ? `Choose up to ${MAX_IMAGES} PNG, JPEG, GIF or WebP images, at most 10 MiB each.`
+      valid.length !== selected.length || selected.length + attachments.length > MAX_ATTACHMENTS
+        ? `Choose up to ${MAX_ATTACHMENTS} PNG, JPEG, GIF or WebP images (10 MiB each) or MP4, MOV or WebM videos (50 MiB each).`
         : "",
     );
-    editor.addFiles(valid.slice(0, MAX_IMAGES - attachments.length));
+    editor.addFiles(valid.slice(0, MAX_ATTACHMENTS - attachments.length));
   }
   function changePrompt(text: string) {
     if (send.isError) {
@@ -829,26 +845,30 @@ function PiAgentConsole({
               aria-busy={composerSending}
             >
               {attachments.length ? (
-                <div className={consoleStyles["prompt-attachments"]} aria-label="Image attachments">
+                <div className={consoleStyles["prompt-attachments"]} aria-label="Attachments">
                   {attachments.map((attachment, i) => (
                     <div className={consoleStyles["prompt-attachment"]} key={attachment.previewUrl}>
                       <button
                         type="button"
                         className={consoleStyles["prompt-attachment__preview"]}
-                        aria-label={`Preview image ${i + 1}`}
+                        aria-label={`Preview ${isVideo(attachment) ? "video" : "image"} ${i + 1}`}
                         disabled={composerSending}
                         onClick={() => setAttachmentPreview(attachment.previewUrl)}
                       >
-                        <img
-                          src={attachment.previewUrl}
-                          alt={attachment.file?.name ?? "Restored image attachment"}
-                        />
+                        {isVideo(attachment) ? (
+                          <VideoThumbnail url={attachment.previewUrl} />
+                        ) : (
+                          <img
+                            src={attachment.previewUrl}
+                            alt={attachment.file?.name ?? "Restored image attachment"}
+                          />
+                        )}
                       </button>
                       <button
                         type="button"
                         className={consoleStyles["prompt-attachment__remove"]}
                         disabled={composerSending}
-                        aria-label={`Remove image ${i + 1}`}
+                        aria-label={`Remove ${isVideo(attachment) ? "video" : "image"} ${i + 1}`}
                         onClick={() => {
                           if (send.isError) {
                             send.reset();
@@ -919,8 +939,8 @@ function PiAgentConsole({
                     label={getAgentTabLabel(agent)}
                     sending={composerSending || Boolean(board?.preparing)}
                     canSend={canSend && !board?.disabled}
-                    canAttach={attachments.length < MAX_IMAGES}
-                    onAttachImages={selectImages}
+                    canAttach={attachments.length < MAX_ATTACHMENTS}
+                    onAttachFiles={selectAttachments}
                     canOpenBoard={Boolean(
                       snapshot?.version === 2 &&
                       !live.error &&
@@ -969,13 +989,13 @@ function PiAgentConsole({
           {send.isError && !sendErrorDismissed && !send.variables?.annotationIds ? (
             <Snackbar
               message={
-                send.error instanceof ImageUploadError
+                send.error instanceof AttachmentUploadError
                   ? send.error.message
                   : "Couldn’t confirm your message was sent."
               }
               description={
-                send.error instanceof ImageUploadError
-                  ? "Your draft and images are still here."
+                send.error instanceof AttachmentUploadError
+                  ? "Your draft and attachments are still here."
                   : send.variables?.board
                     ? `${send.error.message} Your draft is still here.`
                     : "Your draft is still here. Check the terminal before sending again."
@@ -985,7 +1005,7 @@ function PiAgentConsole({
               placement="anchored"
               onDismiss={() => setSendErrorDismissed(true)}
               action={
-                send.error instanceof ImageUploadError
+                send.error instanceof AttachmentUploadError
                   ? {
                       label: "Try again",
                       disabled:
@@ -1049,6 +1069,7 @@ function PiAgentConsole({
         <ImageLightbox
           images={attachments.map((image) => ({
             url: image.previewUrl,
+            video: isVideo(image),
             alt: image.file?.name ?? "Restored image attachment",
           }))}
           index={attachmentPreviewIndex}

@@ -310,7 +310,7 @@ for (const [engine, browserType] of [
       await page.getByRole("combobox").press("Enter");
       assert.equal(await prompt.inputValue(), "/skill:code-review Review the mobile layout");
       assert.equal(sends, 0);
-      assert.equal(await page.getByLabel("Image attachments").locator("img").count(), 1);
+      assert.equal(await page.getByLabel("Attachments").locator("img").count(), 1);
       assert.equal(await prompt.evaluate((el) => el === document.activeElement), true);
       await prompt.fill("");
       await trigger.click();
@@ -337,7 +337,7 @@ for (const [engine, browserType] of [
         assert.equal(await page.getByRole("combobox").inputValue(), "front");
         await page.getByRole("button", { name: "Close skills" }).click();
         assert.equal(await prompt.inputValue(), "/skill:code-review ");
-        assert.equal(await page.getByLabel("Image attachments").locator("img").count(), 1);
+        assert.equal(await page.getByLabel("Attachments").locator("img").count(), 1);
         assert.equal(await prompt.evaluate((el) => document.activeElement === el), true);
       }
       await trigger.click();

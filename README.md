@@ -174,7 +174,7 @@ whose hostname is public in certificate-transparency logs, not public app access
 Keep tailnet access rules restricted to the intended users/devices.
 
 After a successful online visit and worker installation, the frontend shell can
-open offline. Agent lists, chat, API responses, uploaded images and drawings are
+open offline. Agent lists, chat, API responses, uploaded attachments and drawings are
 **not** added to the service-worker cache. Existing whiteboard local-draft storage
 is unchanged. Offline startup shows a connection notice; using agents still needs
 the backend and tailnet. No background command queue or notifications are added.
@@ -219,26 +219,29 @@ both the backend and Pi/Herdr environment for a separate instance. No additional
 TCP port is opened.
 
 In this browser tab, switching away from a Pi conversation and coming back restores
-its unsent text and attached images in order. Drafts are held only in memory:
-refreshing or closing the page discards them. Images upload only when you send.
+its unsent text and attachments. Drafts are held only in memory:
+refreshing or closing the page discards them. Attachments upload only when you send.
 
 Chat uses public Pi branch history and live events, **not JSONL files, pane text,
 or footer scraping**. Busy/concurrent sends are rejected; there is no queue.
 An ACK means only that Pi's void send method was invoked, not guaranteed
-acceptance. The browser clears text and images when forwarding is acknowledged,
+acceptance. The browser clears text and attachments when forwarding is acknowledged,
 without waiting for a Pi receipt or comparing message text. Failed or uncertain
 forwarding keeps the visible draft; there is no hidden recovery copy or automatic
 retry. Pi's working/idle state gates the next send independently.
-Stop invokes Pi's abort method and then observes events. Attach up to ten PNG,
-JPEG, GIF or WebP images (10 MiB each), including image-only messages. Use **Attach images**
-to choose existing images or take a photo. On devices that support camera capture, **Take a photo**
+Stop invokes Pi's abort method and then observes events. Use **Attach images or videos** to choose up to ten files per message, with or without text.
+Mix PNG, JPEG, GIF or WebP images (10 MiB each) with MP4, MOV or WebM videos (50 MiB each).
+Videos stay in the private upload directory. Pi receives their local paths, not native
+video input; analysis depends on the agent's available tools. Playback depends on your
+browser's codec support. Reload existing Pi sessions with `/reload` after upgrading.
+On devices that support camera capture, **Take a photo**
 opens the native camera; other browsers may open a file picker instead. Tap a draft
-thumbnail or a sent image to preview that batch in a gallery; use Previous/Next or
+thumbnail or a sent attachment to preview that batch in a gallery; use Previous/Next or
 Left/Right arrow keys to cycle, and Escape or Close to return without changing the draft. Conversation
 paths page long histories with short previews, whole-session search, labels and
 explicit branch exploration. Paging and viewing another path do not change Pi’s
 active conversation. **Edit and branch** restores the full prompt and available
-images. Existing Pi sessions need `/reload` for paged paths; older peers show a
+attachments. Existing Pi sessions need `/reload` for paged paths; older peers show a
 reload notice. Tree data and navigation use
 the direct Pi bridge, never session-file reads or terminal command injection.
 
@@ -367,7 +370,7 @@ to enable safe restart. The browser composer is separate and remains untouched.
 
 Use a session's **Delete** button and confirm **Delete session** to permanently remove
 its saved session file, associated whiteboards (including embedded assets and saved
-snapshots), and referenced image uploads not shared with another saved session.
+snapshots), and referenced uploads not shared with another saved session.
 Whiteboard drafts and recovery copies in this browser are cleared too; a warning
 appears if local cleanup fails. Project files, other conversations/forks and
 resources still referenced by them are kept. This cannot be undone. Cancel leaves

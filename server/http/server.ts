@@ -20,6 +20,8 @@ import {
   terminalReadSourceSchema,
 } from "../../src/shared/api/contracts.js";
 import { HerdrRequestError } from "../herdr/HerdrClient.js";
+import { pipeline } from "node:stream/promises";
+import { openVideo, saveVideoUpload } from "../../packages/pi-live-chat/videos.js";
 import { LocalImageError, readLocalImage } from "../images/localImages.js";
 import { svgPreviewPolicy } from "../images/svgPreview.js";
 import { AgentReadStatuses, ReadStatusError } from "../agents/readStatuses.js";
@@ -50,6 +52,9 @@ import {
   thinkingSelectionSchema,
   defaultSelectionSchema,
   MAX_IMAGE_BYTES,
+  MAX_VIDEO_BYTES,
+  videoIdPattern,
+  videoTypes,
 } from "../../packages/pi-live-chat/protocol.js";
 import { treePageRequestSchema } from "../../packages/pi-live-chat/treeProtocol.js";
 import {
@@ -95,7 +100,7 @@ function setSecurityHeaders(response: ServerResponse) {
     // React Flow positions its canvas nodes with inline styles.
     // Markdown images may load directly from web/tailnet URLs. Scripts and API
     // connections remain same-origin; no server-side image proxy is exposed.
-    "default-src 'self'; connect-src 'self'; img-src 'self' blob: data: http: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "default-src 'self'; connect-src 'self'; media-src 'self' blob:; img-src 'self' blob: data: http: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
   );
   response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   response.setHeader("Permissions-Policy", "camera=(), geolocation=(), microphone=()");
@@ -150,14 +155,46 @@ async function readBytes(request: IncomingMessage, limit: number) {
     const buffer = requestBytes(chunk);
     size += buffer.length;
     if (size > limit) {
-      throw new HttpError(413, "Image is too large");
+      throw new HttpError(413, "Attachment is too large");
     }
     chunks.push(buffer);
   }
   if (!size) {
-    throw new HttpError(400, "Image is empty");
+    throw new HttpError(400, "Attachment is empty");
   }
   return Buffer.concat(chunks);
+}
+
+async function serveVideo(id: string, request: IncomingMessage, response: ServerResponse) {
+  const { file, size, mime } = await openVideo(id);
+  try {
+    let start = 0;
+    let end = size - 1;
+    response.setHeader("Accept-Ranges", "bytes");
+    const range = request.headers.range;
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (match) {
+        start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+        if (match[1] && match[2]) {
+          end = Math.min(end, Number(match[2]));
+        }
+      }
+      if (!match || start > end) {
+        response.writeHead(416, { "Content-Range": `bytes */${size}` });
+        response.end();
+        return;
+      }
+      response.statusCode = 206;
+      response.setHeader("Content-Range", `bytes ${start}-${end}/${size}`);
+    }
+    response.setHeader("Content-Type", mime);
+    response.setHeader("Content-Length", end - start + 1);
+    // Browsers routinely cancel a range request when seeking.
+    await pipeline(file.createReadStream({ start, end }), response).catch(() => response.destroy());
+  } finally {
+    await file.close();
+  }
 }
 
 function requireSameOrigin(request: IncomingMessage) {
@@ -251,12 +288,20 @@ async function handleApi(
   const uploadMatch = url.pathname.match(/^\/api\/uploads\/([^/]+)$/);
   if (request.method === "GET" && uploadMatch) {
     const id = decodeURIComponent(uploadMatch[1]);
+    response.setHeader("Cache-Control", "private, no-store");
+    if (videoIdPattern.test(id)) {
+      try {
+        await serveVideo(id, request, response);
+      } catch {
+        throw new HttpError(404, "Video no longer available");
+      }
+      return true;
+    }
     if (!uploadIdPattern.test(id)) {
       throw new HttpError(400, "Invalid image attachment");
     }
     response.statusCode = 200;
     response.setHeader("Content-Type", mimeTypeForUpload(id));
-    response.setHeader("Cache-Control", "private, no-store");
     try {
       response.end(await readImageUpload(id));
     } catch (error) {
@@ -268,17 +313,23 @@ async function handleApi(
     return true;
   }
 
-  if (request.method === "POST" && url.pathname === "/api/uploads/images") {
+  const videoUpload = url.pathname === "/api/uploads/videos";
+  if (request.method === "POST" && (videoUpload || url.pathname === "/api/uploads/images")) {
     requireSameOrigin(request);
     const mimeType = request.headers["content-type"]?.split(";", 1)[0];
-    if (!mimeType?.startsWith("image/")) {
+    if (videoUpload && (!mimeType || !Object.hasOwn(videoTypes, mimeType))) {
+      throw new HttpError(415, "A supported video is required");
+    }
+    if (!mimeType || (!videoUpload && !mimeType.startsWith("image/"))) {
       throw new HttpError(415, "A supported image is required");
     }
     try {
       sendJson(
         response,
         201,
-        await saveImageUpload(await readBytes(request, MAX_IMAGE_BYTES), mimeType),
+        videoUpload
+          ? await saveVideoUpload(await readBytes(request, MAX_VIDEO_BYTES), mimeType)
+          : await saveImageUpload(await readBytes(request, MAX_IMAGE_BYTES), mimeType),
       );
     } catch (error) {
       if (error instanceof HttpError) {

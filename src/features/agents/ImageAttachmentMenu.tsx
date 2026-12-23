@@ -1,9 +1,13 @@
 import { useRef } from "react";
+import { videoTypes } from "../../../packages/pi-live-chat/protocol";
 import { Camera } from "lucide-react";
 import { ImageIcon } from "../../shared/ui/Icons";
 import { ConversationActionsMenu } from "./ConversationActionsMenu";
 
-const acceptedImages = "image/png,image/jpeg,image/gif,image/webp";
+const acceptedImages = [
+  "image/png,image/jpeg,image/gif,image/webp",
+  ...Object.keys(videoTypes),
+].join(",");
 
 interface Props {
   contextKey: string;
@@ -52,7 +56,7 @@ export function ImageAttachmentMenu({ contextKey, disabled, onSelect }: Props) {
         }}
       />
       <ConversationActionsMenu
-        label="Attach images"
+        label="Attach images or videos"
         triggerIcon={<ImageIcon />}
         align="start"
         triggerRef={trigger}
@@ -67,7 +71,7 @@ export function ImageAttachmentMenu({ contextKey, disabled, onSelect }: Props) {
           },
           {
             id: "library",
-            label: "Choose existing images",
+            label: "Choose images or videos",
             icon: <ImageIcon />,
             onSelect: () => pick("library"),
           },

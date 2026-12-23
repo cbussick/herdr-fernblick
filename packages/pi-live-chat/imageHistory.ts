@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { imageUrl } from "./projector.js";
-import { MAX_IMAGE_BYTES, MAX_IMAGES, uploadIdSchema } from "./protocol.js";
+import { MAX_IMAGE_BYTES, MAX_ATTACHMENTS, uploadIdSchema } from "./protocol.js";
 import { saveImageUpload, validateImage } from "./images.js";
 
 export const IMAGE_METADATA = "fernblick-image-uploads";
@@ -16,7 +16,7 @@ const historyContentSchema = z.object({ content: z.array(z.unknown()) });
 const metadataSchema = z.object({
   type: z.literal("custom"),
   customType: z.literal(IMAGE_METADATA),
-  data: z.array(referenceSchema).max(MAX_IMAGES),
+  data: z.array(referenceSchema).max(MAX_ATTACHMENTS),
 });
 function image(value: unknown) {
   const parsed = historyImageSchema.safeParse(value);
@@ -71,7 +71,7 @@ export class ImageHistory {
         const url = this.url(value);
         return url?.startsWith("/api/uploads/") ? [url.slice("/api/uploads/".length)] : [];
       })
-      .slice(0, MAX_IMAGES);
+      .slice(0, MAX_ATTACHMENTS);
   }
   async hydrate(message: unknown, valid: () => boolean, persist: (refs: Array<Reference>) => void) {
     const parsed = historyContentSchema.safeParse(message);
@@ -83,7 +83,7 @@ export class ImageHistory {
       (block) =>
         block !== null && typeof block === "object" && "type" in block && block.type === "image",
     );
-    for (const value of candidates.slice(0, MAX_IMAGES)) {
+    for (const value of candidates.slice(0, MAX_ATTACHMENTS)) {
       const b = image(value);
       if (!b || !valid()) {
         continue;

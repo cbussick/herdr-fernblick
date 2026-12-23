@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { boardIdSchema, boardTargetSchema } from "./boardProtocol.js";
-import { MAX_IMAGES, MAX_TEXT, uploadIdSchema } from "./protocol.js";
+import { MAX_ATTACHMENTS, MAX_TEXT, attachmentIdSchema, uploadIdSchema } from "./protocol.js";
 
 /** Same composer limits as ordinary chat; uploadId is the legacy board PNG. */
 export const boardPromptSchema = z
@@ -9,7 +9,7 @@ export const boardPromptSchema = z
     boardId: boardIdSchema,
     revision: z.number().int().nonnegative(),
     text: z.string().trim().max(MAX_TEXT),
-    attachments: z.array(uploadIdSchema).max(MAX_IMAGES).optional(),
+    attachments: z.array(attachmentIdSchema).max(MAX_ATTACHMENTS).optional(),
     uploadId: uploadIdSchema.optional(),
     requestId: z.string().uuid(),
   })
@@ -18,5 +18,5 @@ export const boardPromptSchema = z
     (value) =>
       !(value.attachments && value.uploadId) &&
       Boolean(value.text || value.attachments?.length || value.uploadId),
-    "Provide a message or image attachments",
+    "Provide a message or attachments",
   );

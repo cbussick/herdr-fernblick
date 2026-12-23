@@ -106,7 +106,7 @@ for (const [engine, type] of [
       await page.getByTestId("pane-row").click();
       const draft = page.locator("#agent-prompt");
       await draft.fill("Keep this draft");
-      const attach = page.getByRole("button", { name: "Attach images" });
+      const attach = page.getByRole("button", { name: "Attach images or videos" });
       async function pick(label) {
         await attach.click();
         const [chooser] = await Promise.all([
@@ -121,12 +121,12 @@ for (const [engine, type] of [
       assert.equal(await camera.element().getAttribute("accept"), "image/*");
       await camera.setFiles({ name: "photo.png", mimeType: "image/png", buffer: png });
       await page.getByRole("img", { name: "photo.png" }).waitFor();
-      const library = await pick("Choose existing images");
+      const library = await pick("Choose images or videos");
       assert.equal(library.isMultiple(), true);
       assert.equal(await library.element().getAttribute("capture"), null);
       assert.equal(
         await library.element().getAttribute("accept"),
-        "image/png,image/jpeg,image/gif,image/webp",
+        "image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime",
       );
       await library.setFiles(
         Array.from({ length: 9 }, (_, i) => ({

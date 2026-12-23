@@ -1225,7 +1225,7 @@ for (const engine of [chromium, webkit]) {
       assert.equal(await page.locator("#agent-prompt").inputValue(), "Keep my ordinary draft");
       assert.equal(await page.locator(`${source} mark`).count(), 0);
       assert.equal(
-        await page.getByLabel("Image attachments").count(),
+        await page.getByLabel("Attachments").count(),
         1,
         "annotation sends preserve ordinary image drafts",
       );

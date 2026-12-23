@@ -38,7 +38,7 @@ vi.mock("./draftStore", () => ({
 }));
 vi.mock(import("../../shared/api/apiClient"), async (original) => ({
   ...(await original()),
-  uploadImage: mocks.upload,
+  uploadAttachment: mocks.upload,
 }));
 vi.mock("../flow/FlowBoardEditor", async () => {
   const { useEffect, useState } = await import("react");
