@@ -113,20 +113,44 @@ export function ChatTranscript({
   const output = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const readerTop = useRef(0);
-  const appliedTop = useRef<number | null>(null);
+  const appliedTop = useRef(0);
   const lastFollowRequest = useRef(followRequest);
   const touchY = useRef<number | null>(null);
   const [image, setImage] = useState<{ urls: Array<string>; index: number } | null>(null);
   const imageOpen = Boolean(image);
+  const recordReaderScroll = useCallback((element: HTMLDivElement) => {
+    const maxTop = Math.max(0, element.scrollHeight - element.clientHeight);
+    // Geometry can clamp our last write before the resize callback runs.
+    // That automatic movement is not the reader scrolling upward.
+    const previousTop = appliedTop.current;
+    if (element.scrollTop === previousTop || element.scrollTop === Math.min(previousTop, maxTop)) {
+      return;
+    }
+    appliedTop.current = element.scrollTop;
+    readerTop.current = element.scrollTop;
+    // Any upward movement pauses following, even within bottom rounding tolerance.
+    // Resume only when the reader scrolls back down to the bottom.
+    following.current =
+      element.scrollTop > previousTop &&
+      element.scrollHeight - element.scrollTop - element.clientHeight <= 1;
+  }, []);
   const alignScroll = useCallback(() => {
     const element = output.current;
     if (!element || interacting) {
       return;
     }
-    element.scrollTop = following.current ? element.scrollHeight : readerTop.current;
+    // Native scrolling can move the viewport before its scroll event arrives.
+    // Don't overwrite that movement with the previous frame's reading position.
+    if (!following.current) {
+      recordReaderScroll(element);
+    }
+    const target = following.current ? element.scrollHeight : readerTop.current;
+    if (element.scrollTop !== target || target > element.scrollHeight - element.clientHeight) {
+      element.scrollTop = target;
+    }
     // Ignore our own scroll event, including browser clamping after a resize.
     appliedTop.current = element.scrollTop;
-  }, [interacting]);
+  }, [interacting, recordReaderScroll]);
   // Parent-driven expansion changes geometry even when messages are unchanged.
   useLayoutEffect(() => {
     if (followRequest !== lastFollowRequest.current) {
@@ -162,7 +186,7 @@ export function ChatTranscript({
     }
     following.current = false;
     readerTop.current = element.scrollTop;
-    appliedTop.current = null;
+    appliedTop.current = element.scrollTop;
   }
   return (
     <>
@@ -229,24 +253,7 @@ export function ChatTranscript({
             alignScroll();
             return;
           }
-          const maxTop = Math.max(0, element.scrollHeight - element.clientHeight);
-          // Geometry can clamp our last write before the resize callback runs.
-          // That automatic movement is not the reader scrolling upward.
-          if (
-            appliedTop.current !== null &&
-            (element.scrollTop === appliedTop.current ||
-              element.scrollTop === Math.min(appliedTop.current, maxTop))
-          ) {
-            return;
-          }
-          const previousTop = appliedTop.current ?? readerTop.current;
-          appliedTop.current = null;
-          readerTop.current = element.scrollTop;
-          // Any upward movement pauses following, even within bottom rounding tolerance.
-          // Resume only when the reader scrolls back down to the bottom.
-          following.current =
-            element.scrollTop >= previousTop &&
-            element.scrollHeight - element.scrollTop - element.clientHeight <= 1;
+          recordReaderScroll(element);
         }}
       >
         {before}

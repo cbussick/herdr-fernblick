@@ -363,6 +363,28 @@ it("does not pause for downward touch, downward wheel or button activation", asy
   });
   expect(top).toBe(840);
 });
+it("ignores a queued bottom scroll event after upward input", async () => {
+  await act(async () => {
+    await dispatchTestEvent(output(), "onWheel", { deltaY: -120 });
+    await dispatchTestEvent(output(), "onScroll");
+    viewport.scrollTop = 680;
+    await dispatchTestEvent(output(), "onScroll");
+  });
+  viewport.scrollHeight = 1200;
+  await act(async () => renderer.update(<ChatTranscript {...props} />));
+  expect(top).toBe(680);
+});
+it("keeps native scroll movement when streaming renders before the scroll event", async () => {
+  await act(async () => dispatchTestEvent(output(), "onWheel", { deltaY: -120 }));
+  viewport.scrollTop = 680;
+  viewport.scrollHeight = 1100;
+  await act(async () => renderer.update(<ChatTranscript {...props} />));
+  expect(top).toBe(680);
+  await act(async () => dispatchTestEvent(output(), "onScroll"));
+  viewport.scrollTop = 540;
+  await act(async () => resize());
+  expect(top).toBe(540);
+});
 it("resumes following only when the reader scrolls down to the bottom", async () => {
   await readerScrollTo(740);
   await readerScrollTo(788);
