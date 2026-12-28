@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { ChatMessage } from "../../../packages/pi-live-chat/protocol";
 import { BranchIcon, ImageIcon, LightbulbIcon } from "../../shared/ui/Icons";
@@ -62,14 +62,77 @@ function ChatAttachment({ url, onOpen }: { url: string; onOpen: () => void }) {
   );
 }
 
-function ChatTimestamp({ timestamp }: { timestamp?: number }) {
-  if (timestamp === undefined) {
-    return null;
+// Compare local calendar dates, not elapsed hours across daylight saving changes.
+function calendarDay(date: Date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+}
+
+function useToday() {
+  const [today, setToday] = useState(() => new Date());
+  useEffect(() => {
+    const midnight = new Date(today);
+    midnight.setHours(24, 0, 0, 0);
+    const timer = setTimeout(() => setToday(new Date()), midnight.getTime() - Date.now());
+    return () => clearTimeout(timer);
+  }, [today]);
+  return today;
+}
+
+const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
+const shortDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const longDate = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+function messageDates(messages: Array<ChatMessage>, today: Date) {
+  const dates = new Map<string, { date: Date; label: string; showDivider: boolean }>();
+  const currentDay = calendarDay(today);
+  let previousDay: number | undefined;
+  for (const message of messages) {
+    if (
+      (message.role !== "user" && message.role !== "assistant") ||
+      message.timestamp === undefined
+    ) {
+      continue;
+    }
+    const date = new Date(message.timestamp);
+    if (!Number.isFinite(date.getTime())) {
+      continue;
+    }
+    const day = calendarDay(date);
+    dates.set(message.id, {
+      date,
+      label: dayLabel(date, today, currentDay - day),
+      showDivider: previousDay !== undefined && day !== previousDay,
+    });
+    previousDay = day;
   }
-  const date = new Date(timestamp);
-  if (!Number.isFinite(date.getTime())) {
-    return null;
+  return dates;
+}
+
+function dayLabel(date: Date, today: Date, age: number) {
+  if (age === 0) {
+    return "Today";
   }
+  if (age === 1) {
+    return "Yesterday";
+  }
+  if (age > 1 && age < 7) {
+    return weekday.format(date);
+  }
+  return date.getFullYear() === today.getFullYear()
+    ? shortDate.format(date)
+    : longDate.format(date);
+}
+
+function ChatTimestamp({ date, label }: { date: Date; label: string }) {
+  const time = date.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
   const fullDate = date.toLocaleString(undefined, {
     dateStyle: "full",
     timeStyle: "long",
@@ -82,11 +145,7 @@ function ChatTimestamp({ timestamp }: { timestamp?: number }) {
       title={fullDate}
       aria-label={fullDate}
     >
-      {date.toLocaleTimeString(undefined, {
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      })}
+      {label === "Today" ? time : `${label}, ${time}`}
     </time>
   );
 }
@@ -110,6 +169,8 @@ export function ChatTranscript({
   onBranch,
   branchDisabled = false,
 }: ChatTranscriptProps) {
+  const today = useToday();
+  const dates = messageDates(messages, today);
   const output = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const readerTop = useRef(0);
@@ -264,8 +325,9 @@ export function ChatTranscript({
         ) : null}
         {messages
           .filter((message) => showThinking || message.role !== "thinking")
-          .map((message) =>
-            message.role === "status" ? (
+          .map((message) => {
+            const stamp = dates.get(message.id);
+            return message.role === "status" ? (
               <StateNotice kind="info" key={message.id}>
                 {message.text}
               </StateNotice>
@@ -293,66 +355,72 @@ export function ChatTranscript({
                 <pre>{message.text}</pre>
               </details>
             ) : (
-              <article
-                className={
-                  styles["chat-message"] +
-                  " " +
-                  (message.role === "user" ? styles["chat-message--user"] : "")
-                }
-                key={message.id}
-                data-message-id={message.id}
-                data-role={message.role}
-              >
-                <header className={styles["chat-message__meta"]}>
-                  <span data-ui="chat-message-sender">
-                    {message.role === "user" ? "You" : "Agent"}
-                  </span>
-                  <ChatTimestamp timestamp={message.timestamp} />
-                  {message.text ? <ChatMessageCopyButton text={message.text} /> : null}
-                  {onBranch && !message.id.startsWith("live:") ? (
-                    <button
-                      type="button"
-                      className={styles["chat-message__copy"]}
-                      data-message-control
-                      aria-label="Jump back here"
-                      title="Jump back here"
-                      disabled={branchDisabled}
-                      onClick={() => onBranch(message)}
-                    >
-                      <BranchIcon />
-                    </button>
-                  ) : null}
-                </header>
-                {message.text ? (
-                  <div className={styles["chat-message__bubble"]} data-ui="chat-message-bubble">
-                    <ChatMessageText
-                      text={message.text}
-                      cwd={cwd}
-                      annotationSource={message.role === "assistant" ? message.id : undefined}
-                      annotationFeedback={message.role === "user"}
-                      highlights={annotationHighlights(message, annotations)}
-                      onAnnotationEdit={onAnnotationEdit}
-                    />
+              <Fragment key={message.id}>
+                {stamp?.showDivider ? (
+                  <div className={styles["chat-day"]} role="separator" aria-label={stamp.label}>
+                    {stamp.label}
                   </div>
                 ) : null}
-                {message.attachments?.length ? (
-                  <div className={styles["chat-message__attachments"]}>
-                    {message.attachments.map((url, index) => (
-                      <ChatAttachment
-                        key={url + index}
-                        url={url}
-                        onOpen={() => {
-                          if (message.attachments) {
-                            setImage({ urls: message.attachments, index });
-                          }
-                        }}
+                <article
+                  className={
+                    styles["chat-message"] +
+                    " " +
+                    (message.role === "user" ? styles["chat-message--user"] : "")
+                  }
+                  data-message-id={message.id}
+                  data-role={message.role}
+                >
+                  <header className={styles["chat-message__meta"]}>
+                    <span data-ui="chat-message-sender">
+                      {message.role === "user" ? "You" : "Agent"}
+                    </span>
+                    {stamp ? <ChatTimestamp date={stamp.date} label={stamp.label} /> : null}
+                    {message.text ? <ChatMessageCopyButton text={message.text} /> : null}
+                    {onBranch && !message.id.startsWith("live:") ? (
+                      <button
+                        type="button"
+                        className={styles["chat-message__copy"]}
+                        data-message-control
+                        aria-label="Jump back here"
+                        title="Jump back here"
+                        disabled={branchDisabled}
+                        onClick={() => onBranch(message)}
+                      >
+                        <BranchIcon />
+                      </button>
+                    ) : null}
+                  </header>
+                  {message.text ? (
+                    <div className={styles["chat-message__bubble"]} data-ui="chat-message-bubble">
+                      <ChatMessageText
+                        text={message.text}
+                        cwd={cwd}
+                        annotationSource={message.role === "assistant" ? message.id : undefined}
+                        annotationFeedback={message.role === "user"}
+                        highlights={annotationHighlights(message, annotations)}
+                        onAnnotationEdit={onAnnotationEdit}
                       />
-                    ))}
-                  </div>
-                ) : null}
-              </article>
-            ),
-          )}
+                    </div>
+                  ) : null}
+                  {message.attachments?.length ? (
+                    <div className={styles["chat-message__attachments"]}>
+                      {message.attachments.map((url, index) => (
+                        <ChatAttachment
+                          key={url + index}
+                          url={url}
+                          onOpen={() => {
+                            if (message.attachments) {
+                              setImage({ urls: message.attachments, index });
+                            }
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+                </article>
+              </Fragment>
+            );
+          })}
         {!messages.length ? (
           <div className={styles["terminal-state"]}>
             <StateIcon kind="empty" />

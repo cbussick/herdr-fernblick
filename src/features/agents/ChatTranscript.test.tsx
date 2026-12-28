@@ -26,6 +26,10 @@ const viewport = {
 };
 const disconnect = vi.fn();
 beforeEach(async () => {
+  vi.useFakeTimers({
+    now: new Date(2026, 9, 14, 23, 59, 59),
+    toFake: ["Date", "setTimeout", "clearTimeout"],
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("document", { body: {} });
   vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
@@ -76,6 +80,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await act(async () => renderer.unmount());
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 function modal() {
@@ -140,7 +145,7 @@ it("renders all turns, status, tool errors and images with the shared thinking p
 it.each(["chat-transcript", "whiteboard-transcript"])(
   "shows local 24-hour timestamps beside both senders in %s with an accessible full date",
   async (testId) => {
-    const timestamp = Date.parse("2026-10-14T13:45:23Z");
+    const timestamp = new Date(2026, 9, 14, 13, 45, 23).getTime();
     props = {
       ...props,
       testId,
@@ -176,6 +181,37 @@ it.each(["chat-transcript", "whiteboard-transcript"])(
     }
   },
 );
+it("labels older days and separates only changes between dated turns", async () => {
+  props.messages = [
+    new Date(2025, 11, 31, 15, 19),
+    new Date(2026, 9, 7, 15, 19),
+    new Date(2026, 9, 8, 15, 19),
+    new Date(2026, 9, 13, 15, 19),
+    new Date(2026, 9, 14, 15, 19),
+    new Date(2026, 9, 14, 16, 19),
+  ].map((date, index) => ({
+    id: String(index),
+    role: "user",
+    text: "Hello",
+    timestamp: date.getTime(),
+  }));
+  await act(async () => renderer.update(<ChatTranscript {...props} />));
+  const times = () => renderer.root.findAllByType("time").map((time) => testText(time));
+  expect(times()).toEqual([
+    "31 Dec 2025, 15:19",
+    "7 Oct, 15:19",
+    "Thu, 15:19",
+    "Yesterday, 15:19",
+    "15:19",
+    "16:19",
+  ]);
+  expect(renderer.root.findAllByProps({ role: "separator" }).map((node) => testText(node))).toEqual(
+    ["7 Oct", "Thu", "Yesterday", "Today"],
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(times().at(-1)).toBe("Yesterday, 16:19");
+});
+
 it.each([
   [0, "00:05"],
   [12, "12:05"],
