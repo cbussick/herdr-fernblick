@@ -335,7 +335,6 @@ export function SkillComposer(props: Props) {
             }
           }
         }}
-        title="Enter to send; Shift+Enter for a new line"
         placeholder="Message…"
         rows={1}
         maxLength={32_000}
