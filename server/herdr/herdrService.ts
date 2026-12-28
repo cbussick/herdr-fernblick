@@ -559,10 +559,6 @@ export class HerdrService {
     await this.client.request("pane.close", { pane_id: paneId }, okResultSchema);
   }
 
-  async closeTab(tabId: string) {
-    await this.client.request("tab.close", { tab_id: tabId }, okResultSchema);
-  }
-
   async readPane(paneId: string, lines: number, source: TerminalReadSource = "visible") {
     if (source === "recent_unwrapped") {
       const dashboard = await this.getDashboard();

@@ -121,7 +121,7 @@ async function fixture(browser, { savedB = false, emit = true, width = 1440 } = 
     if (!url.pathname.startsWith("/api/")) {
       return route.continue();
     }
-    if (url.pathname.startsWith("/api/tabs/") && route.request().method() === "DELETE") {
+    if (url.pathname.startsWith("/api/panes/") && route.request().method() === "DELETE") {
       const pending = Promise.withResolvers();
       state.finishClose = pending.resolve;
       closeStarted.resolve();
@@ -372,11 +372,11 @@ try {
         await page.goto(origin + "/sessions/s1/chat");
         await page.getByRole("button", { name: "Edit w1:t1", exact: true }).click();
         const dialog = page.locator("dialog[open]");
-        await dialog.getByRole("button", { name: "Close this tab", exact: true }).click();
-        await dialog.getByRole("button", { name: "Close tab", exact: true }).click();
+        await dialog.getByRole("button", { name: "Close this pane", exact: true }).click();
+        await dialog.getByRole("button", { name: "Close pane", exact: true }).click();
         await state.closeStarted;
-        await dialog.getByRole("button", { name: "Back", exact: true }).click();
-        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
         await openAgent(1);
         await page.waitForURL((url) => url.pathname === "/sessions/s2/chat");
         const closed = page.waitForResponse((response) => response.request().method() === "DELETE");
@@ -385,7 +385,7 @@ try {
         await page.waitForTimeout(150);
         assert.equal(path(), "/sessions/s2/chat");
         assert.deepEqual(state.errors, []);
-        report(`${name}: PASS late tab-close cannot dismiss the newly selected session`);
+        report(`${name}: PASS late pane-close cannot dismiss the newly selected session`);
         await page.close();
       }
       {

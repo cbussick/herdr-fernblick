@@ -58,7 +58,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("react-dom", () => ({ createPortal: (children: ReactNode) => children }));
 vi.mock("../whiteboard/boardApi", () => ({ boardApi: { prompt: mocks.boardPrompt } }));
 vi.mock("./useLiveChat", () => ({ useLiveChat: mocks.liveChat }));
-vi.mock("./CloseTabButton", () => ({ CloseTabButton: () => null }));
+vi.mock("./EditTabButton", () => ({ EditTabButton: () => null }));
 vi.mock("./ConversationTreeDialog", () => ({ ConversationTreeDialog: () => null }));
 vi.mock("../whiteboard/Whiteboard", () => ({ Whiteboard: mocks.whiteboard }));
 vi.mock("../../shared/api/apiClient", () => ({

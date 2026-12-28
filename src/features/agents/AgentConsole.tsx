@@ -39,7 +39,7 @@ import { ShellConsole } from "./ShellConsole";
 import { useChatAnnotations } from "./useChatAnnotations";
 import { AnnotationPopover, AnnotationSelectionAction, AnnotationTray } from "./ChatAnnotations";
 import { annotationPrompt } from "./annotations";
-import { CloseTabButton } from "./CloseTabButton";
+import { EditTabButton } from "./EditTabButton";
 import { ConversationTreeDialog } from "./ConversationTreeDialog";
 import { MessageBranchDialog } from "./MessageBranchDialog";
 import { SkillComposer } from "./SkillComposer";
@@ -587,7 +587,7 @@ function PiAgentConsole({
     );
   }
   const editTab = (
-    <CloseTabButton
+    <EditTabButton
       paneId={agent.pane_id}
       agentRunning
       agentName={agent.name}

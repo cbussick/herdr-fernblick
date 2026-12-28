@@ -9,7 +9,7 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createAppRouter } from "./router";
 import {
-  closeTab,
+  closePane,
   createAgent,
   createTab,
   exitAgentSession,
@@ -22,7 +22,7 @@ import type { Agent } from "../shared/api/contracts";
 import { Button } from "../shared/ui";
 import { AgentList } from "../features/agents/AgentList";
 import { NewAgentDialog } from "../features/agents/NewAgentDialog";
-import { CloseTabButton } from "../features/agents/CloseTabButton";
+import { EditTabButton } from "../features/agents/EditTabButton";
 import { NewTabDialog } from "../features/agents/NewTabDialog";
 import { ResumeChatDialog } from "../features/agents/ResumeChatDialog";
 
@@ -32,7 +32,7 @@ vi.mock(import("../shared/api/apiClient"), async (original) => ({
   getSavedChats: vi.fn(),
   getSession: vi.fn(),
   resumeChat: vi.fn(),
-  closeTab: vi.fn(),
+  closePane: vi.fn(),
   createAgent: vi.fn(),
   createTab: vi.fn(),
   exitAgentSession: vi.fn(),
@@ -80,7 +80,7 @@ vi.mock("../features/agents/AgentConsole", () => ({
         <button type="button" onClick={() => onViewChange("terminal")}>
           Terminal before live snapshot
         </button>
-        <CloseTabButton
+        <EditTabButton
           paneId={agent.pane_id}
           agentRunning
           label={agent.pane_id}
@@ -590,9 +590,9 @@ it("audit: whiteboard promotion followed by close preserves the new session", as
   expect(router.state.location.pathname).toBe("/sessions/s2/chat");
 });
 
-it("audit: a late tab-close response cannot dismiss another selected agent", async () => {
+it("audit: a late pane-close response cannot dismiss another selected agent", async () => {
   let finish!: () => void;
-  vi.mocked(closeTab).mockImplementation(
+  vi.mocked(closePane).mockImplementation(
     () =>
       new Promise<void>((resolve) => {
         finish = resolve;
@@ -600,15 +600,15 @@ it("audit: a late tab-close response cannot dismiss another selected agent", asy
   );
   await start();
   await open();
-  await click("Close this tab");
+  await click("Close this pane");
   await act(async () => {
     await dispatchTestEvent(
-      renderer.root.findByType(CloseTabButton).findByType("form"),
+      renderer.root.findByType(EditTabButton).findByType("form"),
       "onSubmit",
       { preventDefault() {} },
     );
   });
-  expect(closeTab).toHaveBeenCalledWith("w1:t1");
+  expect(closePane).toHaveBeenCalledWith("w1:p1");
   await open(1);
   expect(router.state.location.pathname).toBe("/sessions/s2/chat");
   await act(async () => {
@@ -808,7 +808,7 @@ it("an unmounted creation cannot navigate away from a not-found page", async () 
   expect(router.state.location.pathname).toBe("/unknown");
 });
 
-it("closing a tab also dismisses another selected pane in that same tab", async () => {
+it("closing a pane keeps a newly selected sibling in the same tab open", async () => {
   const sibling = { ...other, tab_id: agent.tab_id };
   client.setQueryData(["agents"], {
     agents: [agent, sibling],
@@ -816,7 +816,7 @@ it("closing a tab also dismisses another selected pane in that same tab", async 
     workspaces: [{ workspace_id: "w1", label: "Project" }],
   });
   let finish!: () => void;
-  vi.mocked(closeTab).mockImplementation(
+  vi.mocked(closePane).mockImplementation(
     () =>
       new Promise((resolve) => {
         finish = resolve;
@@ -824,11 +824,11 @@ it("closing a tab also dismisses another selected pane in that same tab", async 
   );
   await start();
   await open();
-  await click("Close this tab");
+  await click("Close this pane");
   await act(
     async () =>
       await dispatchTestEvent(
-        renderer.root.findByType(CloseTabButton).findByType("form"),
+        renderer.root.findByType(EditTabButton).findByType("form"),
         "onSubmit",
         { preventDefault() {} },
       ),
@@ -842,7 +842,7 @@ it("closing a tab also dismisses another selected pane in that same tab", async 
       setTimeout(resolve, 10);
     });
   });
-  expect(router.state.location.pathname).toBe("/");
+  expect(router.state.location.pathname).toBe("/sessions/s2/chat");
 });
 
 it("keeps a saved conversation's draft when it moves to a different pane or workspace", async () => {
@@ -1069,7 +1069,7 @@ it("audit: exiting a saved session intentionally keeps its URL and offers resume
   await click("Exit agent session");
   await act(async () => {
     await dispatchTestEvent(
-      renderer.root.findByType(CloseTabButton).findByType("form"),
+      renderer.root.findByType(EditTabButton).findByType("form"),
       "onSubmit",
       { preventDefault() {} },
     );
@@ -1090,14 +1090,14 @@ it("audit: exiting a saved session intentionally keeps its URL and offers resume
   expect(JSON.stringify(renderer.toJSON())).not.toContain("Waiting for this agent");
 });
 
-it("audit: closing the current tab returns to overview", async () => {
-  vi.mocked(closeTab).mockResolvedValue(undefined);
+it("audit: closing the current pane returns to overview", async () => {
+  vi.mocked(closePane).mockResolvedValue(undefined);
   await start();
   await open();
-  await click("Close this tab");
+  await click("Close this pane");
   await act(async () => {
     await dispatchTestEvent(
-      renderer.root.findByType(CloseTabButton).findByType("form"),
+      renderer.root.findByType(EditTabButton).findByType("form"),
       "onSubmit",
       { preventDefault() {} },
     );

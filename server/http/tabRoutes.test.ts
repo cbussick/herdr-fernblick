@@ -97,6 +97,15 @@ it("only closes the requested pane and requires same origin", async () => {
   expect(requests).toEqual([{ method: "pane.close", params: { pane_id: "w1:p2" } }]);
 });
 
+it("rejects whole-tab deletion without sending a Herdr command", async () => {
+  const response = await fetch(`${base}/api/tabs/w1%3At1`, {
+    method: "DELETE",
+    headers: { Origin: base },
+  });
+  expect(response.status).toBe(404);
+  expect(requests).toEqual([]);
+});
+
 function rename() {
   return fetch(`${base}/api/tabs/w1%3At1`, {
     method: "PATCH",

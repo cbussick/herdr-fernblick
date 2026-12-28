@@ -5,10 +5,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { exitAgentSession, renameAgent, renameTab, restartAgent } from "../../shared/api/apiClient";
 import type { AgentStatus } from "../../shared/api/contracts";
 import { PencilIcon, RestartIcon, TerminalIcon } from "../../shared/ui/Icons";
-import { CloseActions, CloseConfirmation } from "./CloseActions";
-import type { CloseScope } from "./CloseActions";
+import { ClosePaneAction, CloseConfirmation } from "./CloseActions";
 
-interface CloseTabButtonProps {
+interface EditTabButtonProps {
   agentRunning: boolean;
   agentName?: string | null;
   agentStatus?: AgentStatus;
@@ -22,7 +21,7 @@ interface CloseTabButtonProps {
   tabId: string;
 }
 const agentNamePattern = /^[a-z][a-z0-9_-]{0,31}$/;
-export function CloseTabButton({
+export function EditTabButton({
   agentRunning,
   agentName,
   agentStatus,
@@ -34,13 +33,13 @@ export function CloseTabButton({
   supportsPi = true,
   paneId,
   tabId,
-}: CloseTabButtonProps) {
+}: EditTabButtonProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const queryClient = useQueryClient();
   const [tabLabel, setTabLabel] = useState(label);
   const [nextAgentName, setNextAgentName] = useState(agentName ?? "");
   const [nextShowThinking, setNextShowThinking] = useState(showThinking);
-  const [confirmation, setConfirmation] = useState<CloseScope | "restart" | "exit" | null>(null);
+  const [confirmation, setConfirmation] = useState<"pane" | "restart" | "exit" | null>(null);
   const saveMutation = useMutation({
     mutationFn: async () => {
       const updates: Array<Promise<void>> = [];
@@ -126,11 +125,9 @@ export function CloseTabButton({
           exitMutation.reset();
         }}
       >
-        {confirmation === "pane" || confirmation === "tab" ? (
+        {confirmation === "pane" ? (
           <CloseConfirmation
-            scope={confirmation}
             paneId={paneId}
-            tabId={tabId}
             label={label}
             agentName={agentName}
             onCancel={() => setConfirmation(null)}
@@ -250,7 +247,7 @@ export function CloseTabButton({
                 Exit agent session
               </button>
             ) : null}
-            <CloseActions onSelect={setConfirmation} />
+            <ClosePaneAction onSelect={() => setConfirmation("pane")} />
             <hr className={dialogStyles["edit-dialog-divider"]} />
             <div className={dialogStyles["edit-tab-dialog__actions"]}>
               <button type="button" onClick={() => dialogRef.current?.close()}>

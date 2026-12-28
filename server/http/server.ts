@@ -443,12 +443,6 @@ async function handleApi(
     sendJson(response, 200, { ok: true });
     return true;
   }
-  if (request.method === "DELETE" && tabTarget) {
-    requireSameOrigin(request);
-    await service.closeTab(tabTarget);
-    sendJson(response, 200, { ok: true });
-    return true;
-  }
 
   const paneRoute = getPaneRoute(url.pathname);
   if (paneRoute && request.method === "DELETE" && !paneRoute.action) {

@@ -5,7 +5,7 @@ import type { FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Agent, KeyName, ShellTab } from "../../shared/api/contracts";
 import { getPaneOutput, sendPaneInput, sendPaneKey } from "../../shared/api/apiClient";
-import { CloseTabButton } from "./CloseTabButton";
+import { EditTabButton } from "./EditTabButton";
 import { BackIcon, SendIcon } from "../../shared/ui/Icons";
 import { IconButton, StatusIndicator, TabKindIcon } from "../../shared/ui";
 import { getAgentTarget, getStatusLabel } from "./agentPresentation";
@@ -58,7 +58,7 @@ export function ShellConsole({ tab, agent, onBack, composer }: ShellConsoleProps
             <h2>{tab.label}</h2>
           </div>
         </div>
-        <CloseTabButton
+        <EditTabButton
           paneId={tab.pane_id}
           agentRunning={Boolean(agent)}
           agentName={agent?.name}

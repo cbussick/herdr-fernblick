@@ -196,7 +196,7 @@ export function App({
   // Async completions may update data, but only the initiating flow can navigate.
   // A monotonic version also prevents Back/Forward from reviving an old intent.
   const latest = useRef({
-    tabId: null as string | null,
+    paneId: null as string | null,
     navigationVersion: 0,
     locationKey,
     createDialog,
@@ -205,7 +205,7 @@ export function App({
   });
   useLayoutEffect(() => {
     latest.current = {
-      tabId: consoleAgent?.tab_id ?? selectedTab?.tab_id ?? null,
+      paneId: selectedPaneId,
       navigationVersion:
         latest.current.navigationVersion + Number(latest.current.locationKey !== locationKey),
       locationKey,
@@ -219,7 +219,7 @@ export function App({
     () => () => {
       latest.current = {
         ...latest.current,
-        tabId: null,
+        paneId: null,
         createDialog: null,
         tabDialogOpen: null,
         back: () => {},
@@ -437,8 +437,7 @@ export function App({
                   : undefined
               }
               onBack={() => {
-                const tabId = consoleAgent?.tab_id ?? selectedTab?.tab_id;
-                if (latest.current.tabId === tabId) {
+                if (latest.current.paneId === selectedPaneId) {
                   latest.current.back();
                 }
               }}

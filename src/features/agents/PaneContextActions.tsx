@@ -4,8 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, MouseEvent, PointerEvent, ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { renameAgent, renameTab } from "../../shared/api/apiClient";
-import { CloseActions, CloseConfirmation } from "./CloseActions";
-import type { CloseScope } from "./CloseActions";
+import { ClosePaneAction, CloseConfirmation } from "./CloseActions";
 
 const agentNamePattern = /^[a-z][a-z0-9_-]{0,31}$/;
 
@@ -33,7 +32,7 @@ export function PaneContextActions({
   }) => ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [dialog, setDialog] = useState<"rename" | CloseScope | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "pane" | null>(null);
   const [nextLabel, setNextLabel] = useState(label);
   const [nextAgentName, setNextAgentName] = useState(agentName ?? "");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -208,20 +207,17 @@ export function PaneContextActions({
             >
               {agentRunning ? "Edit agent" : "Edit shell tab"}
             </button>
-            {(["pane", "tab"] as const).map((scope) => (
-              <button
-                key={scope}
-                type="button"
-                role="menuitem"
-                className={overviewStyles["pane-context-menu__danger"]}
-                onClick={() => {
-                  setMenuOpen(false);
-                  setDialog(scope);
-                }}
-              >
-                {`Close ${scope}`}
-              </button>
-            ))}
+            <button
+              type="button"
+              role="menuitem"
+              className={overviewStyles["pane-context-menu__danger"]}
+              onClick={() => {
+                setMenuOpen(false);
+                setDialog("pane");
+              }}
+            >
+              Close pane
+            </button>
           </div>
         </div>
       ) : null}
@@ -257,7 +253,7 @@ export function PaneContextActions({
               />
             </label>
             {renameMutation.isError ? <p role="alert">{renameMutation.error.message}</p> : null}
-            <CloseActions onSelect={setDialog} />
+            <ClosePaneAction onSelect={() => setDialog("pane")} />
             <hr className={dialogStyles["edit-dialog-divider"]} />
             <div>
               <button type="button" onClick={() => setDialog(null)}>
@@ -277,16 +273,14 @@ export function PaneContextActions({
           </form>
         </dialog>
       ) : null}
-      {dialog === "pane" || dialog === "tab" ? (
+      {dialog === "pane" ? (
         <dialog
           ref={removeDialogRef}
           className={dialogStyles["edit-tab-dialog"]}
           onClose={() => setDialog(null)}
         >
           <CloseConfirmation
-            scope={dialog}
             paneId={paneId}
-            tabId={tabId}
             label={label}
             agentName={agentName}
             onCancel={() => setDialog(null)}

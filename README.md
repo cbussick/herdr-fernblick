@@ -30,8 +30,8 @@ shells appear too, including beside agents in the same tab. Search matches
 workspace names, tab titles and agent names. The flat **Agents** view keeps
 workspace/tab context below each agent's name. Long-press or right-click a row
 to edit its agent name or the shared tab name. **Close pane** ends only the
-selected terminal and its processes. **Close tab** ends every pane in that tab.
-Both actions are also available from the pencil button in the console.
+selected terminal and its processes. Other panes in the tab stay open.
+This action is also available from the pencil button in the console.
 
 Drag a workspace's six-dot handle to reorder it. Handles appear on hover/focus
 on desktop and stay visible on touch screens; the rest of the header still
@@ -354,7 +354,7 @@ immediately. If a session was opened after the list loaded, Resume selects that
 existing agent instead of starting a duplicate. Resuming does not send a prompt.
 The original project directory must still exist.
 
-**Exit agent session**, next to **Close this tab** in the tab editor, safely stops Pi
+**Exit agent session**, next to **Close this pane** in the tab editor, safely stops Pi
 without closing the terminal tab or its other panes. The pane becomes a shell under
 **Shell tabs**, and the saved conversation is available in **Past sessions**. Exit is
 only available for idle or finished Pi agents with saved sessions. It is blocked if

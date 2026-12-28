@@ -4,14 +4,13 @@ import { create } from "react-test-renderer";
 import type { ReactTestRenderer } from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CloseTabButton } from "./CloseTabButton";
-import { closePane, closeTab, exitAgentSession } from "../../shared/api/apiClient";
+import { EditTabButton } from "./EditTabButton";
+import { closePane, exitAgentSession } from "../../shared/api/apiClient";
 import type { AgentStatus } from "../../shared/api/contracts";
 
 vi.mock(import("../../shared/api/apiClient"), async (importOriginal) => ({
   ...(await importOriginal()),
   closePane: vi.fn(),
-  closeTab: vi.fn(),
   exitAgentSession: vi.fn(),
 }));
 let renderer: ReactTestRenderer;
@@ -24,7 +23,7 @@ async function mount(status: AgentStatus = "idle", agentRunning = true) {
   await act(async () => {
     renderer = create(
       <QueryClientProvider client={client}>
-        <CloseTabButton
+        <EditTabButton
           paneId="w1:p1"
           agentRunning={agentRunning}
           agentTarget="named-agent"
@@ -98,7 +97,6 @@ it.each([true, false])(
     expect(renderer.root.findByType("h2").children).toEqual(["Close pane w1:p1?"]);
     await confirm();
     expect(closePane).toHaveBeenCalledExactlyOnceWith("w1:p1");
-    expect(closeTab).not.toHaveBeenCalled();
     expect(onClosed).toHaveBeenCalledOnce();
   },
 );

@@ -479,7 +479,7 @@ for (const size of sizes) {
           .click({ button: "right" });
         if (id !== "context-menu") {
           await page
-            .getByRole("menuitem", { name: id === "context-edit" ? "Edit agent" : "Close tab" })
+            .getByRole("menuitem", { name: id === "context-edit" ? "Edit agent" : "Close pane" })
             .click();
         }
       }
@@ -573,7 +573,7 @@ for (const size of sizes) {
             await page.getByRole("button", { name: "Restart agent session", exact: true }).click();
           }
           if (id === "close-agent") {
-            await page.getByRole("button", { name: "Close this tab" }).click();
+            await page.getByRole("button", { name: "Close this pane" }).click();
           }
         }
         if (id.startsWith("paths")) {
